@@ -1,5 +1,7 @@
 # fastrelief <img src="man/figures/logo.png" align="right" height="138" alt="fastrelief hex logo" />
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25688049.svg)](https://doi.org/10.5281/zenodo.25688049)
+
 **Website:** [kkougiou.github.io/fastrelief](https://kkougiou.github.io/fastrelief/) · [Get started](https://kkougiou.github.io/fastrelief/articles/fastrelief.html) · [Reference](https://kkougiou.github.io/fastrelief/reference/index.html) · [Palette & Relief Gallery](https://kkougiou.github.io/fastrelief/articles/01-visual-palette-and-relief-gallery.html) · [ESM-verse Hub](https://kkougiou.github.io/esmverse/)
 
 `fastrelief` is a convenience cartography and diagnostic-plotting package for Imhof-style topographic relief, raster-draped biodiversity maps, and white-canvas ecological diagnostics in R. Built on `terra`, `sf`, `ggplot2`, `ggspatial`, `patchwork`, and `ragg`, it combines a compiled C++17 / OpenMP relief compositor with frame-locked colour bars, haloed place labels, locator insets, and automated pixel verification (`20` exported functions).

@@ -6,6 +6,7 @@ bibentry(
                    comment = c(ORCID = "0000-0002-6938-3025")),
   year    = "2026",
   note    = paste("R package version", meta$Version),
+  doi     = "10.5281/zenodo.25688049",
   url     = "https://github.com/kkougiou/fastrelief",
   footer  = paste(
     "Please cite the spatial, cartographic, and graphical methods and software",

@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 title: "fastrelief: Fast Topographic Relief and Biodiversity Mapping"
 version: 2.2.1
+doi: 10.5281/zenodo.25688049
 license: GPL-3.0-only
 repository-code: "https://github.com/kkougiou/fastrelief"
 url: "https://kkougiou.github.io/fastrelief"
@@ -17,5 +18,4 @@ keywords:
   - Hillshade
   - C++17
   - R package
-
 date-released: 2026-12-27

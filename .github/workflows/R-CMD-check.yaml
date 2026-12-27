@@ -1,0 +1,113 @@
+# Check supported R releases and run the complete integration suite.
+name: R CMD check
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sibling_ref:
+        description: Trusted branch for ESM-verse dependencies
+        required: false
+        type: choice
+        default: main
+        options:
+          - main
+          - feat/v240-prelaunch-hardening
+permissions:
+  contents: read
+env:
+  _R_CHECK_CRAN_INCOMING_: 'false'
+  _R_CHECK_FORCE_SUGGESTS_: 'false'
+  _R_CHECK_LIMIT_CORES_: 'true'
+  OMP_NUM_THREADS: '2'
+  OMP_THREAD_LIMIT: '2'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  MAKEFLAGS: '-j2'
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: ubuntu-release, os: ubuntu-latest, r: release, serial: false}
+          - {name: ubuntu-r44, os: ubuntu-24.04, r: '4.4', serial: false}
+          - {name: ubuntu-devel, os: ubuntu-latest, r: devel, serial: false}
+          - {name: macos-arm64, os: macos-latest, r: release, serial: true}
+          - {name: windows-release, os: windows-latest, r: release, serial: false}
+          - {name: windows-devel, os: windows-latest, r: devel, serial: false}
+          - {name: ubuntu-serial-no-openmp, os: ubuntu-latest, r: release, serial: true}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '${{ matrix.r }}'
+          use-public-rspm: true
+      - name: Configure the serial toolchain
+        if: matrix.serial
+        shell: bash
+        run: |
+          {
+            echo 'SHLIB_OPENMP_CXXFLAGS ='
+            echo 'SHLIB_OPENMP_CFLAGS ='
+            echo 'SHLIB_OPENMP_CXXLD ='
+          } > "$RUNNER_TEMP/Makevars.serial"
+          echo "R_MAKEVARS_USER=$RUNNER_TEMP/Makevars.serial" >> "$GITHUB_ENV"
+          echo "OMP_NUM_THREADS=1" >> "$GITHUB_ENV"
+          echo "OMP_THREAD_LIMIT=1" >> "$GITHUB_ENV"
+      - name: Install package and dependencies
+        env:
+          GITHUB_PAT: ${{ github.event_name == 'workflow_dispatch' && secrets.ESMVERSE_READ_TOKEN || '' }}
+          ESMVERSE_SIBLING_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.sibling_ref || 'main' }}
+        run: Rscript .github/ci/install_hygiene_deps.R check
+      - name: Check package
+        shell: Rscript {0}
+        run: |
+          rcmdcheck::rcmdcheck(
+            args = c("--no-manual", "--as-cran"),
+            error_on = "warning",
+            check_dir = file.path(Sys.getenv("RUNNER_TEMP"), "package-check")
+          )
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r-check-${{ matrix.name }}
+          path: ${{ runner.temp }}/package-check
+          if-no-files-found: warn
+
+  integration:
+    name: Integration with Suggests and Enhances
+    runs-on: ubuntu-latest
+    env:
+      NOT_CRAN: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install declared integration dependencies
+        env:
+          GITHUB_PAT: ${{ github.event_name == 'workflow_dispatch' && secrets.ESMVERSE_READ_TOKEN || '' }}
+          ESMVERSE_SIBLING_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.sibling_ref || 'main' }}
+        run: Rscript .github/ci/install_hygiene_deps.R integration
+      - name: Require complete installed-package tests
+        shell: Rscript {0}
+        run: |
+          package <- read.dcf("DESCRIPTION")[1, "Package"]
+          results <- testthat::test_dir(
+            "tests/testthat", package = package, load_package = "installed",
+            reporter = "summary", stop_on_failure = TRUE
+          )
+          tests <- as.data.frame(results)
+          print(colSums(tests[c("passed", "failed", "error", "skipped")]))
+          stopifnot(nrow(tests) > 0L, !any(tests$skipped))

@@ -1,0 +1,29 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "fastrelief",
+  "description": "Compiled C++17 and optional OpenMP engines for topographic relief and native raster compositing, with continuous, categorical, bivariate and bioregional maps. Works directly with 'terra' rasters and 'sf' geometries. Provides hillshade, hypsometric tints, coastal waterlines, halo labels, locator insets, shared-scale panels and biodiversity diagnostic charts. Accepts biodiversity result objects without requiring their producer package to be installed or loaded.",
+  "softwareVersion": "2.2.1",
+  "license": "https://spdx.org/licenses/GPL-3.0-only",
+  "codeRepository": "https://github.com/kkougiou/fastrelief",
+  "url": "https://kkougiou.github.io/fastrelief",
+  "issueTracker": "https://github.com/kkougiou/fastrelief/issues",
+  "programmingLanguage": [
+    "R",
+    "C++"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "@id": "https://orcid.org/0000-0002-6938-3025",
+      "givenName": "Konstantinos",
+      "familyName": "Kougioumoutzis",
+      "email": "kkougiou@aua.gr"
+    }
+  ],
+  "keywords": [
+    "cartography",
+    "topographic relief",
+    "biodiversity maps"
+  ]
+}

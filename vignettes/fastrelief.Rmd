@@ -1,0 +1,352 @@
+---
+title: "Get started with fastrelief"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with fastrelief}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center",
+  dpi = 320
+)
+local({
+  default_source <- knitr::knit_hooks$get("source")
+  knitr::knit_hooks$set(source = function(x, options) {
+    out <- default_source(x, options)
+    if (isTRUE(options$fold)) {
+      lbl <- if (is.character(options$fold_label) &&
+                 nzchar(options$fold_label)) {
+        options$fold_label
+      } else {
+        "Show plotting code"
+      }
+      paste0(
+        "\n<details class=\"code-fold\"><summary>", lbl,
+        "</summary>\n\n", out, "\n\n</details>\n"
+      )
+    } else {
+      out
+    }
+  })
+})
+```
+
+## Why use a reusable relief base?
+
+In ecological and biogeographical manuscripts, slope, aspect, hillshading, and coastal sea shading stay identical across dozens of species richness, endemism, and climate-scenario figures of the same study region. `fastrelief` is an opinionated **convenience cartography package** built on `terra`, `sf`, `ggplot2`, and `ggspatial` that complements general-purpose mapping tools such as `tidyterra` (Hernangómez, 2023) and `tmap` (Tennekes, 2018). It compiles multi-azimuth Horn/Imhof relief once in C++17 (`biodiv_relief()`) and composites thematic overlays in one pass directly into an R `nativeRaster` using alpha-over blending (Porter & Duff, 1984):
+
+$$
+C_{\text{out}}(p) =
+\begin{cases}
+\alpha \, C_{\text{theme}}(p) + (1 - \alpha) \, C_{\text{relief}}(p),
+  & \text{if } z(p) \text{ is finite}, \\
+C_{\text{relief}}(p),
+  & \text{if } z(p) = \text{NA}.
+\end{cases}
+$$
+
+Every missing (`NA`) or masked cell remains byte-for-byte identical to the underlying terrain relief, with zero colour bleed into sea or unoccupied land.
+
+**Crete elevation data**
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+
+This standalone quickstart runs offline on a self-contained synthetic mountain island using only core declared dependencies. For full real-terrain galleries and diagnostic charts on the 12-species Crete Virtual Flora (`EPSG:2100`, topography derived from Copernicus WorldDEM™-90), see the two website guides:
+
+1. [Visual palette, relief, and map gallery on Crete](https://kkougiou.github.io/fastrelief/articles/01-visual-palette-and-relief-gallery.html)
+2. [Diagnostic plots, batch export, and cartographic QA](https://kkougiou.github.io/fastrelief/articles/02-diagnostic-plots-and-qa.html)
+
+## 1. Build a reusable terrain base (`biodiv_relief()`)
+
+We construct a 60 x 60 km synthetic twin-peak island at 500 m resolution (`EPSG:3035`, with surrounding sea encoded as `NA`) and compute both topographic styles once:
+
+- **`relief_style = "hypso_swiss"`:** locally chosen Swiss-style Imhof 11-stop hypsometric elevation tint with 5-light multidirectional Horn hillshading across four azimuths (`315`, `270`, `0`, and `225` deg) and dual summed-area local-relief ridge pop (Imhof, 1982; Horn, 1981; Crow, 1984).
+- **`relief_style = "gray_hillshade"`:** neutral grey Horn hillshade keeping colour ramps completely free of terrain hue shifts.
+
+```{r step-1-dem}
+library(fastrelief)
+library(terra)
+library(sf)
+library(ggplot2)
+
+grid <- rast(
+  nrow = 120, ncol = 120,
+  xmin = 0, xmax = 60000, ymin = 0, ymax = 60000,
+  crs = "EPSG:3035"
+)
+xy <- xyFromCell(grid, seq_len(ncell(grid)))
+xs <- xy[, 1]
+ys <- xy[, 2]
+
+apron <- 780 * exp(-((xs - 30000)^2 + (ys - 30000)^2) / (2 * 18000^2))
+peak_w <- 1750 * exp(-((xs - 22000)^2 + (ys - 34000)^2) / (2 * 6800^2))
+peak_e <- 1420 * exp(-((xs - 39500)^2 + (ys - 25500)^2) / (2 * 6400^2))
+elev <- apron + peak_w + peak_e - 290
+dem <- setValues(grid, ifelse(elev >= 0, elev, NA_real_))
+names(dem) <- "elevation_m"
+```
+
+Next, precompute both relief objects once for reuse across maps:
+
+```{r step-1-relief}
+rel_hypso <- biodiv_relief(
+  dem,
+  relief_style = "hypso_swiss",
+  sea_style = "coastal",
+  z_factor = 3.2,
+  shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000,
+  n_threads = 1L
+)
+
+rel_gray <- biodiv_relief(
+  dem,
+  relief_style = "gray_hillshade",
+  sea_style = "coastal",
+  n_threads = 1L
+)
+```
+
+```{r step-1-slots, echo = FALSE}
+rel_tbl <- data.frame(
+  `Slot / Call` = c(
+    "`rel_hypso$rgb_raw`", "`rel_hypso$nrow / $ncol`",
+    "`rel_hypso$ext / $crs`", "`rel_hypso$template`",
+    "`summary(rel_hypso)`"
+  ),
+  `Type & size` = c(
+    sprintf("raw (%s bytes)", format(length(rel_hypso$rgb_raw), big.mark = ",")),
+    sprintf("%d x %d px", rel_hypso$nrow, rel_hypso$ncol),
+    "numeric extent / WKT string",
+    "SpatRaster (1 empty template)",
+    sprintf("data.frame (style = '%s', sea = '%s')",
+            rel_hypso$relief_style, rel_hypso$sea_style)
+  ),
+  `Description` = c(
+    "Precomputed 3-channel RGB relief buffer ready for single-pass compositing.",
+    "Raster height and width in pixels.",
+    "Spatial bounding box and CRS carried automatically into ggplot2.",
+    "Aligned empty SpatRaster used to verify incoming thematic grids.",
+    "Compact metadata summary recording dimensions, styles, and extent."
+  ),
+  check.names = FALSE
+)
+knitr::kable(
+  rel_tbl,
+  caption = "Contents of the reusable biodiv_relief object returned by biodiv_relief()."
+)
+```
+
+Calling `summary()` on both relief objects confirms matching dimensions and distinct shading modes:
+
+```{r step-1-summary, echo = FALSE}
+sum_rel <- rbind(summary(rel_hypso), summary(rel_gray))
+knitr::kable(
+  sum_rel[, c("nrow", "ncol", "relief_style", "sea_style", "baked_waterlines")],
+  row.names = FALSE,
+  caption = "Live summary() output comparing the Swiss-style hypsometric and neutral grey hillshade bases."
+)
+```
+
+```{r step-1-plot, fold = TRUE, fold_label = "Show relief comparison code", eval = requireNamespace("patchwork", quietly = TRUE), fig.width = 7.8, fig.height = 4.1, fig.cap = "Reusable synthetic mountain-island relief bases: (a) Swiss-style Imhof hypsometric relief (hypso_swiss) and (b) neutral grey Horn hillshade (gray_hillshade).", fig.alt = "Side-by-side synthetic twin-peak island relief maps showing Swiss-style hypsometric elevation tint on the left and neutral grey hillshade on the right surrounded by smooth coastal sea shading."}
+add_badge <- function(p, tag) {
+  p + annotate(
+    "label", x = 2200, y = 57800, label = tag,
+    hjust = 0, vjust = 1, size = 3.8, fontface = "bold",
+    colour = "#111111", fill = "#FFFFFFE8",
+    linewidth = 0.35, label.padding = grid::unit(0.22, "lines")
+  )
+}
+
+m_hypso <- add_badge(
+  biodiv_map_continuous(
+    dem, relief = rel_hypso, overlay_alpha = 0,
+    legend_title = NULL, frame_locked_colorbar = FALSE,
+    scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+    n_threads = 1L
+  )$plot + guides(colour = "none"),
+  "(a)"
+)
+
+m_gray <- add_badge(
+  biodiv_map_continuous(
+    dem, relief = rel_gray, overlay_alpha = 0,
+    legend_title = NULL, frame_locked_colorbar = FALSE,
+    scalebar = FALSE, north_arrow = FALSE,
+    n_threads = 1L
+  )$plot + guides(colour = "none"),
+  "(b)"
+)
+
+biodiv_map_grid(list(m_hypso, m_gray), ncol = 2L, tag_levels = NULL)
+```
+
+## 2. Drape continuous and categorical rasters over relief
+
+Biodiversity surfaces such as phylogenetic endemism are often strongly right-skewed: a linear colour scale compresses most of the landscape into one low colour while highlighting only summit peaks. Passing `transform = "sqrt"` stretches colour allocation by $\sqrt{x}$ while printing **original-unit tick labels** at exact transformed positions along the frame-locked colour bar.
+
+Below we build a right-skewed upland index defined only above 450 m (leaving coastal plains `NA` to illustrate transparent `NA` handling) alongside three discrete elevation belts, then compose both maps over `rel_gray`:
+
+```{r step-2-maps}
+dem_v <- values(dem, mat = FALSE)
+upland_index <- setValues(
+  grid,
+  ifelse(
+    is.finite(dem_v) & dem_v > 450,
+    ((dem_v - 450) / 1800)^2.2,
+    NA_real_
+  )
+)
+elev_belts <- setValues(
+  grid,
+  ifelse(
+    !is.finite(dem_v), NA_integer_,
+    ifelse(dem_v < 600, 1L, ifelse(dem_v < 1300, 2L, 3L))
+  )
+)
+
+map_cont <- biodiv_map_continuous(
+  upland_index,
+  relief = rel_gray,
+  palette = "batlow",
+  limits = c(0, 1),
+  transform = "sqrt",
+  breaks = c(0, 0.04, 0.16, 0.36, 0.64, 1),
+  overlay_alpha = 0.78,
+  legend_title = "Upland index",
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  n_threads = 1L
+)
+
+# Three stops selected from MetBrewer::met.brewer("Hokusai1") (Mills, 2022)
+map_cat <- biodiv_map_categorical(
+  elev_belts,
+  class_codes = 1:3,
+  class_labels = c("Lowland", "Montane", "Alpine"),
+  class_colours = c("#94B594", "#E09351", "#6D2F20"),
+  relief = rel_gray,
+  overlay_alpha = 0.74,
+  legend_title = "Elevation belt",
+  scalebar = FALSE,
+  north_arrow = FALSE,
+  n_threads = 1L
+)
+```
+
+```{r step-2-plot, fold = TRUE, fold_label = "Show paired map code", eval = requireNamespace("patchwork", quietly = TRUE), fig.width = 7.8, fig.height = 5.0, fig.cap = "Continuous and categorical thematic overlays on neutral relief: (a) right-skewed upland index using a sqrt colour stretch with original-unit ticks and unpainted lowland NA cells, and (b) three discrete elevation belts (Lowland < 600 m, Montane 600 to < 1,300 m, Alpine >= 1,300 m) using three MetBrewer Hokusai1 stops (Mills, 2022).", fig.alt = "Paired synthetic island thematic maps over grey hillshade showing a square-root stretched continuous batlow upland index with transparent lowland foothills on the left and three discrete elevation belts on the right."}
+p_cont <- add_badge(map_cont$plot, "(a)")
+
+p_cat <- add_badge(map_cat$plot, "(b)") +
+  guides(fill = guide_legend(
+    title.position = "top", title.hjust = 0.5, nrow = 1L,
+    override.aes = list(alpha = 1, size = 4.6, colour = "#333333")
+  )) +
+  theme(
+    legend.title = element_text(face = "bold", size = 10.6),
+    legend.text = element_text(size = 9.5)
+  )
+
+patchwork::wrap_elements(full = p_cont) +
+  patchwork::wrap_elements(full = p_cat) +
+  patchwork::plot_layout(ncol = 2L)
+```
+
+In panel (a), the `sqrt` colour stretch separates mid-slope variation cleanly while keeping original-unit ticks (`0` to `1`) spaced accurately along the exact map-width colour bar, and lowland cells below 450 m show the untouched grey hillshade underneath.
+
+```{r step-2-slots, echo = FALSE}
+map_tbl <- data.frame(
+  `Slot / Call` = c(
+    "`map_cont$plot`", "`map_cont$composite`",
+    "`map_cont$family`", "`map_cont$scale`",
+    "`summary(map_cont)`"
+  ),
+  `Type & size` = c(
+    "ggplot object",
+    sprintf("biodiv_native_composite (%d x %d px)",
+            map_cont$composite$nrow, map_cont$composite$ncol),
+    sprintf("character (1): '%s'", map_cont$family),
+    sprintf("list (type = '%s', locked = %s)",
+            map_cont$scale$type, as.character(map_cont$scale$locked)),
+    sprintf("data.frame (%d painted, %d unpainted NA)",
+            map_cont$composite$n_painted, map_cont$composite$n_na_unpainted)
+  ),
+  `Description` = c(
+    "Standard ggplot2 map that can be printed, saved, or composed with patchwork.",
+    "Compiled nativeRaster RGBA array plus exact painted and unpainted pixel counts.",
+    "Map constructor family ('continuous', 'categorical', 'bivariate', or 'connectivity').",
+    "Recorded stretch type, original-unit breaks, normalised tick positions, and bar lock.",
+    "One-row summary of grid dimensions, painted pixels, and display limits."
+  ),
+  check.names = FALSE
+)
+knitr::kable(
+  map_tbl,
+  caption = "Contents of the biodiv_map object returned by biodiv_map_continuous()."
+)
+```
+
+## 3. Verify pixel and `NA` integrity (`biodiv_verify_map()`)
+
+Before exporting any figure for a paper or report, `biodiv_verify_map()` checks programmatically that the `nativeRaster` dimensions match the composite grid, that every output pixel is packed with opaque `alpha = 255`, that `$source_raster` matches the declared spatial grid when present, and that 100% of `NA` or uncoded overlay cells retain the exact underlying terrain base RGB bytes (with opaque final `alpha = 255`).
+
+```{r step-3-qa}
+qa_cont <- biodiv_verify_map(map_cont)
+qa_cat <- biodiv_verify_map(map_cat)
+c(continuous_pass = qa_cont$pass, categorical_pass = qa_cat$pass)
+```
+
+```{r step-3-tbl, echo = FALSE}
+qa_df <- data.frame(
+  Map = c("Continuous upland index", "Categorical elevation belts"),
+  Pass = c(qa_cont$pass, qa_cat$pass),
+  `Native valid` = c(qa_cont$native_valid, qa_cat$native_valid),
+  `NA unpainted` = c(qa_cont$na_cells_unpainted, qa_cat$na_cells_unpainted),
+  `Painted px` = c(qa_cont$n_painted, qa_cat$n_painted),
+  `Unpainted NA px` = c(qa_cont$n_na_unpainted, qa_cat$n_na_unpainted),
+  check.names = FALSE
+)
+knitr::kable(
+  qa_df,
+  row.names = FALSE,
+  caption = "Live pixel-integrity verification output from biodiv_verify_map() for both synthetic island maps."
+)
+```
+
+Both maps return `Pass = TRUE`: on the continuous map, all `r qa_cont$n_na_unpainted` sea and lowland `NA` cells remain byte-for-byte identical to the grey relief base.
+
+## Practical rules of thumb
+
+- **Compute `biodiv_relief()` once per study region:** reuse that object across all maps in a script, choosing `"hypso_swiss"` for topographic reference plates or vivid Imhof drapes (`overlay_alpha = 0.66`) and `"gray_hillshade"` when strict zero-hue-bias thematic backgrounds are required.
+- **Keep original units on stretched colour bars:** use `transform = "sqrt"`, `"pow"`, or `"signed_asinh"` so colours resolve skewed distributions while tick marks report untransformed data values.
+- **Lock `limits` across paired panels:** pass identical `limits = c(min, max)` or `common_limits = TRUE` inside `biodiv_map_grid()` so colours stay directly comparable across scenarios.
+- **Assert `stopifnot(biodiv_verify_map(mp)$pass)` before export:** catch mask mismatches and compositing errors automatically in scripts.
+
+## Next steps: Crete Visual Gallery & QA guides
+
+Two precomputed website articles expand the primary relief options, sea styles (`flat`, `coastal`, `bathymetry`, `bathy_deep`), palettes, perceptual stretches, no-analogue masks, map wrappers, and diagnostic plotters on the virtual Crete Flora (`EPSG:2100`, 250 m Copernicus WorldDEM™-90 topography):
+
+1. [Visual palette, relief, and map gallery](https://kkougiou.github.io/fastrelief/articles/01-visual-palette-and-relief-gallery.html)
+2. [Diagnostic plots, batch export, and cartographic QA](https://kkougiou.github.io/fastrelief/articles/02-diagnostic-plots-and-qa.html)
+
+## References
+
+- Crow, F. C. (1984). Summed-area tables for texture mapping. *ACM SIGGRAPH Computer Graphics*, 18(3), 207-212. https://doi.org/10.1145/964965.808600
+- Hernangómez, D. (2023). Using the tidyverse with terra objects: the tidyterra package. *Journal of Open Source Software*, 8(91), 5751. https://doi.org/10.21105/joss.05751
+- Horn, B. K. P. (1981). Hill shading and the reflectance map. *Proceedings of the IEEE*, 69(1), 14-47. https://doi.org/10.1109/PROC.1981.11918
+- Imhof, E. (1982). *Cartographic Relief Presentation*. Walter de Gruyter. https://doi.org/10.1515/9783110844016
+- Mills, B. R. (2022). *MetBrewer* (R package version 0.2.0). CRAN. https://doi.org/10.32614/CRAN.package.MetBrewer
+- Porter, T., & Duff, T. (1984). Compositing digital images. *ACM SIGGRAPH Computer Graphics*, 18(3), 253-259. https://doi.org/10.1145/964965.808606
+- Tennekes, M. (2018). tmap: Thematic maps in R. *Journal of Statistical Software*, 84(6), 1-39. https://doi.org/10.18637/jss.v084.i06

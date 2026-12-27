@@ -1,0 +1,159 @@
+# Clang ASan/UBSan (1T and 2T) and rchk static protection checks.
+name: C++ sanitizers
+on:
+  workflow_dispatch:
+    inputs:
+      sibling_ref:
+        description: Trusted branch for ESM-verse dependencies
+        required: false
+        type: choice
+        default: main
+        options:
+          - main
+          - feat/v240-prelaunch-hardening
+permissions:
+  contents: read
+env:
+  NOT_CRAN: 'true'
+  OPENBLAS_NUM_THREADS: '1'
+  MAKEFLAGS: '-j4'
+jobs:
+  sanitizer:
+    name: ${{ matrix.kind }} (1T+2T)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: ghcr.io/r-hub/containers/${{ matrix.kind }}@sha256:${{ matrix.digest }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: clang-asan
+            digest: b16b05dbe4414a035819bef3e81d9859e1d953554ff82f10b95109db389c0ba5
+            flags: address,undefined,float-divide-by-zero,alignment
+            symbol: __asan_
+          - kind: clang-ubsan
+            digest: def13b699bb2d96819ae857b5aa8e0c51cc02a9e3a189cfa2f8cfd1b22d774be
+            flags: undefined,function
+            symbol: __ubsan_
+    env:
+      ASAN_OPTIONS: 'detect_leaks=0:halt_on_error=1:abort_on_error=1'
+      UBSAN_OPTIONS: 'halt_on_error=1:print_stacktrace=1'
+      _R_CHECK_FORCE_SUGGESTS_: 'false'
+      _R_CHECK_LIMIT_CORES_: 'true'
+      OMP_THREAD_LIMIT: '2'
+      OMP_DYNAMIC: 'FALSE'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-pandoc@v2
+      - name: Verify the instrumented compiler and match the system GDAL ABI
+        shell: bash
+        env:
+          SANITIZERS: ${{ matrix.flags }}
+        run: |
+          set -euo pipefail
+          exec > >(tee compiler.log) 2>&1
+          cxx17=$(R CMD config CXX17)
+          cxx17flags=$(R CMD config CXX17FLAGS)
+          printf '%s\n' "$cxx17" "$cxx17flags"
+          grep -Eq -- "fsanitize=[^ ]*${SANITIZERS%%,*}" <<< "$cxx17 $cxx17flags"
+          clang++-23 --version
+          cat > "$RUNNER_TEMP/Makevars.deps" <<'EOF'
+          CC = clang-23
+          CXX = clang++-23 -std=gnu++17 -stdlib=libstdc++
+          CXX11 = clang++-23 -stdlib=libstdc++
+          CXX14 = clang++-23 -stdlib=libstdc++
+          CXX17 = clang++-23 -stdlib=libstdc++
+          CXX20 = clang++-23 -stdlib=libstdc++
+          CXX17STD = -std=gnu++17
+          SHLIB_OPENMP_CXXFLAGS = -fopenmp
+          EOF
+          flags="-stdlib=libstdc++ -fsanitize=$SANITIZERS -fno-omit-frame-pointer"
+          cat > "$RUNNER_TEMP/Makevars.san" <<EOF
+          CXX = clang++-23 -std=gnu++17 $flags
+          CXX17 = clang++-23 $flags
+          CXX20 = clang++-23 $flags
+          CXX17STD = -std=gnu++17
+          SHLIB_OPENMP_CXXFLAGS = -fopenmp
+          EOF
+          cat "$RUNNER_TEMP/Makevars.san"
+      - name: Install package dependencies
+        shell: bash
+        env:
+          R_MAKEVARS_USER: ${{ runner.temp }}/Makevars.deps
+          GITHUB_PAT: ${{ github.event_name == 'workflow_dispatch' && secrets.ESMVERSE_READ_TOKEN || '' }}
+          ESMVERSE_SIBLING_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.sibling_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          Rscript .github/ci/install_hygiene_deps.R sanitizer 2>&1 | tee install-deps.log
+      - name: Recompile target package with full sanitizers
+        shell: bash
+        env:
+          R_MAKEVARS_USER: ${{ runner.temp }}/Makevars.san
+        run: |
+          set -euo pipefail
+          pkg_lib=$(Rscript -e 'writeLines(dirname(find.package(read.dcf("DESCRIPTION")[1, "Package"])))')
+          R CMD INSTALL --preclean -l "$pkg_lib" . 2>&1 | tee install-target.log
+      - name: Check shared object and run installed tests (1T and 2T)
+        shell: bash
+        env:
+          SYMBOL: ${{ matrix.symbol }}
+        run: |
+          set -euo pipefail
+          exec > >(tee tests.log) 2>&1
+          so=$(Rscript -e 'p <- read.dcf("DESCRIPTION")[1, "Package"]
+            writeLines(system.file("libs", paste0(p, ".so"), package = p, mustWork = TRUE))')
+          nm -D "$so" > symbols.log
+          grep -m 1 "$SYMBOL" symbols.log
+          ldd "$so" | grep 'libomp\.so'
+          for threads in 1 2; do
+            echo "=== Running installed tests: OMP_NUM_THREADS=$threads NOT_CRAN=$NOT_CRAN ==="
+            OMP_NUM_THREADS="$threads" OMP_THREAD_LIMIT=2 OMP_DYNAMIC=FALSE Rscript --vanilla - <<'RS'
+          package <- read.dcf("DESCRIPTION")[1, "Package"]
+          res <- testthat::test_dir(
+            "tests/testthat", package = package, load_package = "installed",
+            reporter = "summary", stop_on_failure = TRUE
+          )
+          counts <- colSums(as.data.frame(res)[c("passed", "failed", "error", "warning", "skipped")])
+          print(counts)
+          stopifnot(counts[["passed"]] > 0L, counts[["failed"]] == 0L, counts[["error"]] == 0L)
+          RS
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.kind }}-1T-2T
+          path: '*.log'
+          if-no-files-found: warn
+
+  rchk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/r-hub/containers/rchk@sha256:f52302dfd253b427846579fe5b4ab9e3e1d07730b5bdd8b4006d10ea2b4337db
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run static R protection checks in the package root
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee setup.log) 2>&1
+          dpkg-query -W r-devel-rchk
+          command -v rchk.sh
+          sha256sum /opt/R/devel-rchk/rchk/src/bcheck
+          Rscript -e 'pak::pkg_install("Rcpp", dependencies = NA, ask = FALSE)'
+          rchk.sh 2>&1 | tee rchk.log
+          grep -q '^==== rchk bcheck ' rchk.log
+          if grep -Ei '(^|[[:space:]])(WARNING|ERROR|PROTECT imbalance|unprotected (argument|variable|object))' rchk.log; then
+            exit 41
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rchk
+          path: '*.log'
+          if-no-files-found: warn

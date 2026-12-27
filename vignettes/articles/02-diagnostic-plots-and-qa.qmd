@@ -1,0 +1,574 @@
+---
+title: "2. Diagnostic plots, batch export, and cartographic QA"
+format: html
+---
+
+<!-- Precomputed from _src/02-diagnostic-plots-and-qa.qmd.orig via render_articles.R; do not edit by hand. -->
+
+<div class="esm-callout esm-callout-note" data-callout-kind="note">
+<div class="esm-callout-title">Data sources and virtual Crete teaching dataset</div>
+
+All species probabilities (`Creta_*`), community matrices, climate projections, and reserve polygons used in this guide are **simulated teaching datasets** from `esmverse`. The DEM-derived coastline (`crete_boundary`) follows the land mask of the Crete elevation grid (250 m relief, `EPSG:2100`, Greek Grid).
+
+**Crete elevation data**
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+
+</div>
+
+Maps show *where* ecological patterns occur across a landscape, whereas companion diagnostic plots show *how strongly* those patterns vary across elevation zones, dispersal assumptions, null models, and conservation area targets. `fastrelief` provides five white-canvas diagnostic plot constructors (`biodiv_plot_raincloud()`, `biodiv_plot_beta()`, `biodiv_plot_elev_shift()`, `biodiv_plot_prioritize()`, `biodiv_plot_null()`), a one-call figure-and-table exporter (`biodiv_auto_figures()`), and programmatic pixel-integrity verification (`biodiv_verify_map()`).
+
+Every non-map chart below renders on an explicit `#FFFFFF` canvas with zero chart junk: raincloud charts pair raw cell observations with group summaries, beta and prioritisation panels display structured summaries, SES panels show cross-site summaries against a `+/- 1.96` normal approximation band, and empirical null draw panels display explicitly labelled 95% null reference bands.
+
+## 1. Load Crete data and sample elevation zones
+
+We load the bundled Crete datasets via `esmverse::crete_load_env(include_relief = TRUE)` and prepare the 12-species virtual community rasters and 1 km resampled elevation grid visibly.
+
+
+```r
+library(fastrelief)
+library(esmverse)
+library(fastbiodiv)
+library(fastcons)
+library(fastnulls)
+library(terra)
+library(sf)
+library(ggplot2)
+library(ragg)
+
+font_fam <- if (.Platform$OS.type == "windows" &&
+                file.exists("C:/Windows/Fonts/pala.ttf")) {
+  "Palatino Linotype"
+} else {
+  "serif"
+}
+
+env <- crete_load_env(include_relief = TRUE)
+data("crete_boundary", "crete_reserves", package = "esmverse")
+data("crete_tree", "crete_community_probs", package = "esmverse")
+
+build_comm <- function(prob_mat, template, cells) {
+  rasters <- lapply(seq_len(ncol(prob_mat)), function(j) {
+    r <- terra::rast(template)
+    vals <- rep(NA_real_, terra::ncell(r))
+    vals[cells] <- prob_mat[, j]
+    terra::values(r) <- vals
+    names(r) <- colnames(prob_mat)[j]
+    r
+  })
+  do.call(c, rasters)
+}
+
+comm_cur <- build_comm(
+  crete_community_probs$present, env$current[[1]],
+  crete_community_probs$cells
+)
+comm_fut <- build_comm(
+  crete_community_probs$future_ssp585, env$current[[1]],
+  crete_community_probs$cells
+)
+cur_bin <- (comm_cur >= 0.45) * 1L
+fut_bin <- (comm_fut >= 0.45) * 1L
+exp_sr_cur <- terra::app(comm_cur, sum)
+dem_1km <- terra::mask(
+  terra::resample(env$relief, env$current[[1]], method = "bilinear"),
+  env$current[[1]]
+)
+```
+
+## 2. Distribution rainclouds across Crete elevation belts (`biodiv_plot_raincloud()`)
+
+Bar charts conceal skew, multimodality, and sample size. `biodiv_plot_raincloud()` (Allen et al., 2021) pairs three complementary views for every group on a clean white canvas: an offset trimmed half-density cloud, a white-filled coloured-outline boxplot showing median and IQR, and all raw observations jittered cleanly on the opposite side. Below we sample 600 land cells across four Crete elevation belts.
+
+
+```r
+set.seed(42)
+elev_v <- terra::values(dem_1km, mat = FALSE)
+sr_v <- terra::values(exp_sr_cur, mat = FALSE)
+ok <- which(is.finite(elev_v) & is.finite(sr_v))
+take <- sample(ok, size = 600L)
+
+zone_df <- data.frame(
+  elevation_zone = cut(
+    elev_v[take],
+    breaks = c(-Inf, 400, 1000, 1600, Inf),
+    labels = c("Lowland (<400 m)", "Foothills (400-1000 m)",
+               "Montane (1000-1600 m)", "Alpine (>1600 m)")
+  ),
+  expected_sr = sr_v[take]
+)
+
+p_rain <- biodiv_plot_raincloud(
+  zone_df,
+  x = "elevation_zone",
+  y = "expected_sr",
+  palette = c(
+    "Lowland (<400 m)"       = "#224B5E",
+    "Foothills (400-1000 m)" = "#4A7D82",
+    "Montane (1000-1600 m)"  = "#E09351",
+    "Alpine (>1600 m)"       = "#9E1B32"
+  ),
+  xlab = "Crete elevation belt",
+  ylab = "Expected species richness",
+  base_size = 12.2,
+  font_family = font_fam
+)
+```
+
+
+<details class="code-fold">
+<summary>Show raincloud display code</summary>
+
+```r
+p_rain
+```
+
+</details>
+
+![Raincloud distribution of expected species richness across 600 sampled Crete land cells grouped by four elevation belts, pairing trimmed half-densities, white-filled boxplots, and individual cell observations.](figures/02-diagnostic-plots-and-qa/diag-raincloud-1.svg){width=100% fig-alt="White-canvas raincloud plot showing expected species richness across Lowland, Foothills, Montane, and Alpine elevation belts of Crete, peaking in the foothills and montane zones."}
+
+|Elevation belt         | Sampled cells| Median|  IQR|  Max|
+|:----------------------|-------------:|------:|----:|----:|
+|Lowland (<400 m)       |           315|   1.51| 0.78| 2.18|
+|Foothills (400-1000 m) |           205|   1.59| 0.58| 2.47|
+|Montane (1000-1600 m)  |            64|   1.63| 0.51| 2.09|
+|Alpine (>1600 m)       |            16|   1.20| 0.51| 1.86| 
+
+Expected richness peaks across Crete's foothills and montane slopes (`400` to `1,600 m`), where lowland and upland virtual floras overlap, while the narrow alpine summit belt (`> 1,600 m`) hosts fewer total species per cell. Sparse groups with fewer than 15 observations automatically fall back to raw points plus a median marker without fabricating smooth densities.
+
+## 3. Temporal beta partitioning (`biodiv_plot_beta()`) and elevation shifts (`biodiv_plot_elev_shift()`)
+
+Under severe warming (`gcm2_ssp585`), local communities shift through species replacement versus net richness difference (Carvalho et al., 2012; Podani & Schmera, 2011; distinct from the Sørensen turnover-nestedness partition of Baselga, 2010). Across Crete's upland zone (`>= 600 m`, where both baseline and future virtual assemblages persist), `biodiv_plot_beta()` stacks those two components for both taxonomic (`TBD`) and phylogenetic (`PBD`) temporal beta diversity. To illustrate a full multi-species elevation-shift raincloud with `biodiv_plot_elev_shift()` (raincloud geometry after Allen et al., 2021; climate-driven elevational shift context after Lenoir et al., 2008), we simulate a 60-taxon Mediterranean mountain flora spanning lowland, montane, and summit-trapped alpine belts (`n = 60 >= 15` activates trimmed half-densities alongside boxplots and raw species points), contrasting persistence-only minimal dispersal against unconstrained upslope colonisation.
+
+
+```r
+upland_mask <- terra::ifel(dem_1km >= 600, 1L, NA_integer_)
+cur_up <- terra::mask((comm_cur >= 0.35) * 1L, upland_mask)
+fut_up <- terra::mask((comm_fut >= 0.35) * 1L, upland_mask)
+
+beta_res <- fastbiodiv::biodiv_beta_temporal(
+  cur_up, fut_up, tree = crete_tree,
+  as_raster = TRUE, n_threads = 1L
+)
+
+# Simulated 60-taxon mountain flora (20 lowland, 24 montane, 16 alpine)
+set.seed(2026L)
+n_sim <- 60L
+belt <- rep(c("Lowland", "Montane", "Alpine"), times = c(20L, 24L, 16L))
+base_min <- c(
+  stats::rnorm(20L, mean = 75,  sd = 45),
+  stats::rnorm(24L, mean = 135, sd = 55),
+  stats::rnorm(16L, mean = 40,  sd = 30)
+)
+gain_uncon <- c(
+  stats::rnorm(20L, mean = 175, sd = 50),
+  stats::rnorm(24L, mean = 140, sd = 45),
+  stats::rnorm(16L, mean = 35,  sd = 22)
+)
+shift_obj <- list(
+  per_species = data.frame(
+    species = sprintf("Sim_flora_%02d", seq_len(n_sim)),
+    belt = belt,
+    Shift_MinDisp = pmax(-25, base_min),
+    Shift_Uncon = pmax(-10, base_min + gain_uncon),
+    stringsAsFactors = FALSE
+  )
+)
+
+p_beta <- biodiv_plot_beta(
+  beta_res, base_size = 12.2, base_family = font_fam
+)
+p_shift <- biodiv_plot_elev_shift(
+  shift_obj, ylab = "Mean elevation shift (m)", base_size = 12.2
+) +
+  coord_cartesian(xlim = c(0.55, 2.35)) +
+  theme(
+    text = element_text(family = font_fam),
+    plot.margin = ggplot2::margin(8, 20, 8, 8)
+  )
+```
+
+<div class="esm-tabs">
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="esmtab-02-diagnostic-plots-and-qa-1-1-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-diagnostic-plots-and-qa-1-1" type="button" role="tab" aria-controls="esmtab-02-diagnostic-plots-and-qa-1-1" aria-selected="true">Temporal beta (<code>biodiv_plot_beta()</code>)</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-diagnostic-plots-and-qa-1-2-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-diagnostic-plots-and-qa-1-2" type="button" role="tab" aria-controls="esmtab-02-diagnostic-plots-and-qa-1-2" aria-selected="false">Elevation shifts (<code>biodiv_plot_elev_shift()</code>)</button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane fade show active" id="esmtab-02-diagnostic-plots-and-qa-1-1" role="tabpanel" aria-labelledby="esmtab-02-diagnostic-plots-and-qa-1-1-tab">
+
+
+
+<details class="code-fold">
+<summary>Show beta partitioning plot code</summary>
+
+```r
+p_beta
+```
+
+</details>
+
+![Temporal taxonomic (TBD) and phylogenetic (PBD) beta diversity in the Crete uplands (at least 600 m) under GCM2 SSP585. Each bar stacks the separate medians of replacement (blue) and richness difference (amber). Their sum can differ from the median of cellwise totals.](figures/02-diagnostic-plots-and-qa/diag-beta-1.svg){width=100% fig-alt="Stacked bar diagnostic chart comparing median replacement versus richness difference components for Taxonomic TBD and Phylogenetic PBD across Crete uplands, with blue species replacement forming the larger share of both dimensions."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-diagnostic-plots-and-qa-1-2" role="tabpanel" aria-labelledby="esmtab-02-diagnostic-plots-and-qa-1-2-tab">
+
+
+
+<details class="code-fold">
+<summary>Show elevation shift plot code</summary>
+
+```r
+p_shift
+```
+
+</details>
+
+![Simulated shifts in mean elevation for 60 virtual taxa. The example imposes larger increments for unconstrained colonisation (crimson) than for minimal dispersal (teal). Points denote taxa and the dashed line marks zero shift.](figures/02-diagnostic-plots-and-qa/diag-elev-shift-1.svg){width=100% fig-alt="Raincloud comparison of per-species mean elevation shifts across 60 simulated mountain flora taxa showing positive upslope shifts under minimal dispersal and much larger bimodal upslope shifts under unconstrained colonisation."}
+
+
+</div>
+</div>
+</div>
+
+We imposed the elevation increments by belt to illustrate the plot. The medians describe these simulated shifts and cannot establish how far species disperse.
+
+|Dispersal scenario      | Simulated taxa| Median (m)| IQR (m)|Range (m)      |
+|:-----------------------|--------------:|----------:|-------:|:--------------|
+|Minimal dispersal       |             60|       71.3|    95.0|-25.0 to 239.9 |
+|Unconstrained dispersal |             60|      213.6|   142.6|7.5 to 478.6   | 
+
+## 4. Conservation curves (`biodiv_plot_prioritize()`) and null diagnostics (`biodiv_plot_null()`)
+
+`biodiv_plot_prioritize()` renders mean, median, and minimum species-range representation curves from Core-Area Zonation (`fastcons::biodiv_prioritize()`; Moilanen et al., 2005) against a dashed red 30% area benchmark (`target_pct = 30`). Meanwhile, `biodiv_plot_null()` dispatches across nine ESM-verse null-model classes without requiring producer packages to be loaded.
+
+
+```r
+prio_caz <- fastcons::biodiv_prioritize(
+  cur_bin, rule = "caz", locked_in = crete_reserves,
+  as_raster = TRUE, n_threads = 1L
+)
+
+set.seed(42)
+mat_occ <- (crete_community_probs$present >= 0.50) * 1L
+sub_cells <- sample(seq_len(nrow(mat_occ)), 350L)
+mat_sub <- mat_occ[sub_cells, ]
+
+cooc_null <- fastnulls::null_cooccurrence(
+  mat_sub, method = "sim9", n_rep = 49L,
+  burnin_trades = 200L, thin_trades = 20L, n_chains = 2L,
+  seed = 42L, n_threads = 1L
+)
+
+ses_phylo <- fastbiodiv::biodiv_ses_phylo(
+  cur_bin, tree = crete_tree, metrics = c("PD", "PE"),
+  n_rand = 49L, as_raster = TRUE, seed = 42L, n_threads = 1L
+)
+
+cooc_small <- fastnulls::null_cooccurrence(
+  mat_sub, method = "sim9", n_rep = 6L,
+  burnin_trades = 120L, thin_trades = 20L, n_chains = 2L,
+  seed = 43L, n_threads = 1L
+)
+
+p_prio <- biodiv_plot_prioritize(
+  prio_caz, target_pct = 30, base_size = 12.2
+) + theme(text = element_text(family = font_fam))
+```
+
+
+<details class="code-fold">
+<summary>Show prioritisation curve code</summary>
+
+```r
+p_prio
+```
+
+</details>
+
+![Core-Area Zonation (CAZ) species-range representation curves for the 12 virtual Crete taxa with existing virtual reserves locked in and a dashed crimson 30% area benchmark.](figures/02-diagnostic-plots-and-qa/diag-prioritize-1.svg){width=100% fig-alt="Line chart showing mean, median, and minimum species range representation rising steeply above the dotted 1:1 random baseline as protected landscape area increases, marked at 30 percent."}
+
+In the prioritisation curve above, the horizontal axis tracks the top-ranked fraction of Crete land retained from highest to lowest CAZ priority, while the vertical axis shows the proportion of species ranges captured (with existing virtual reserves locked in at the top of the ranking). All three curves rise well above the dotted 1:1 random-selection diagonal, and the **Minimum** curve climbs steeply before the crimson 30% area benchmark because Core-Area Zonation explicitly guards narrow-ranged alpine endemics against premature range loss before protecting widespread lowland taxa.
+
+Switch across the three `biodiv_plot_null()` tabs below to inspect how the plotter adapts to full null distributions, cross-site phylogenetic `SES` matrices, and tiny null replicate counts (`B = 6 < 10`):
+
+<div class="esm-tabs">
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="esmtab-02-diagnostic-plots-and-qa-2-1-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-diagnostic-plots-and-qa-2-1" type="button" role="tab" aria-controls="esmtab-02-diagnostic-plots-and-qa-2-1" aria-selected="true">Full null draws (<code>null_cooccurrence</code>)</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-diagnostic-plots-and-qa-2-2-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-diagnostic-plots-and-qa-2-2" type="button" role="tab" aria-controls="esmtab-02-diagnostic-plots-and-qa-2-2" aria-selected="false">Cross-site phylogenetic <code>SES</code> (<code>biodiv_ses</code>)</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-diagnostic-plots-and-qa-2-3-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-diagnostic-plots-and-qa-2-3" type="button" role="tab" aria-controls="esmtab-02-diagnostic-plots-and-qa-2-3" aria-selected="false">Small samples (<code>B = 6 < 10</code>)</button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane fade show active" id="esmtab-02-diagnostic-plots-and-qa-2-1" role="tabpanel" aria-labelledby="esmtab-02-diagnostic-plots-and-qa-2-1-tab">
+
+
+
+<details class="code-fold">
+<summary>Show co-occurrence null plot code</summary>
+
+```r
+biodiv_plot_null(
+  cooc_null,
+  metric = c("C_score", "togetherness"),
+  base_size = 12.2,
+  font_family = font_fam
+)
+```
+
+</details>
+
+![Empirical null histograms, trimmed KDE curves, 95% two-sided null reference intervals, and crimson observed statistics for C-score and togetherness under fixed-fixed sim9 Curveball.](figures/02-diagnostic-plots-and-qa/diag-null-cooc-1.svg){width=100% fig-alt="Two-facet null distribution chart for C-score and togetherness showing blue histograms, trimmed density curves, shaded 95 percent null reference bands, and crimson observed vertical lines well outside the null bands."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-diagnostic-plots-and-qa-2-2" role="tabpanel" aria-labelledby="esmtab-02-diagnostic-plots-and-qa-2-2-tab">
+
+
+
+<details class="code-fold">
+<summary>Show phylogenetic SES plot code</summary>
+
+```r
+biodiv_plot_null(ses_phylo, base_size = 12.2, font_family = font_fam)
+```
+
+</details>
+
+![Cross-site distributions of cellwise phylogenetic SES PD and SES PE across Crete relative to the shaded +/- 1.96 standard-normal reference band.](figures/02-diagnostic-plots-and-qa/diag-null-ses-1.svg){width=100% fig-alt="Cross-site standardised effect size summary chart for SES PD and SES PE over Crete cells plotted against a shaded minus 1.96 to plus 1.96 reference band."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-diagnostic-plots-and-qa-2-3" role="tabpanel" aria-labelledby="esmtab-02-diagnostic-plots-and-qa-2-3-tab">
+
+
+
+<details class="code-fold">
+<summary>Show small-B raw draws plot code</summary>
+
+```r
+biodiv_plot_null(
+  cooc_small, metric = "C_score",
+  base_size = 12.2, font_family = font_fam
+)
+```
+
+</details>
+
+![When fewer than 10 valid null replicates exist (B = 6), biodiv_plot_null() refuses to fabricate a smoothed density curve and plots the individual raw null draws directly.](figures/02-diagnostic-plots-and-qa/diag-null-small-1.svg){width=100% fig-alt="Null diagnostic strip plot for C-score with six individual circular null draw markers along a rug and a crimson observed vertical line, annotated as a small null sample."}
+
+
+</div>
+</div>
+</div>
+
+Each tab demonstrates a distinct statistical reading:
+
+- **Full null draws (`null_cooccurrence`):** Both the observed `C_score` (segregation) and `togetherness` (co-presence) crimson vertical lines fall far outside the shaded 95% `sim9` Curveball null reference bands, showing that Crete's virtual lowland and alpine assemblages co-occur far more strongly within shared elevation belts (and segregate far more sharply between belts) than expected from fixed-marginal randomness alone.
+- **Cross-site phylogenetic `SES` (`biodiv_ses`):** Each row summarises cellwise `SES PD` and `SES PE` values across all occupied Crete grid cells as a white boxplot over jittered cell observations. Cells inside the shaded `+/- 1.96` band lie within typical tip-shuffle expectation, whereas cells below `-1.96` mark phylogenetically clustered alpine summits and cells above `+1.96` mark overdispersed contact zones.
+- **Small samples (`B = 6 < 10`):** With only six randomisation replicates, a histogram or kernel density estimate would over-smooth a tiny discrete sample. `biodiv_plot_null()` therefore switches automatically to raw circular draw markers along a rug against the crimson observed line, keeping sample-size limits immediately visible on the canvas.
+
+<div class="esm-callout esm-callout-warning" data-callout-kind="warning">
+<div class="esm-callout-title">Interpreting null intervals</div>
+
+`biodiv_plot_null()` labels shaded intervals explicitly as **95% null reference intervals** (one-sided or two-sided matching the validated test direction, with `alternative` configurable for range-break and ellipsoid-overlap objects), never as confidence intervals around the observed statistic. Density curves are trimmed strictly to observed replicate support (`trim = TRUE`), small samples (`B < 10`), point-mass or near-constant distributions, and `invariant_by_design` statistics are flagged directly on the canvas, and unlocated constant nulls without retained draws never fabricate a point-mass spike.
+
+</div>
+
+## 5. One-call batch figure and table export (`biodiv_auto_figures()`)
+
+Once a full analysis completes across `fastbiodiv` and `fastcons`, `biodiv_auto_figures()` writes an organised directory of map PNGs (`maps/`), diagnostic charts (`plots/`), and CSV summary tables (`tables/`, plus an optional multi-sheet Excel workbook when `write_xlsx = TRUE` and `openxlsx` is installed). Here we export a compact bundle into `tempdir()` at `dpi = 150L` with `waterlines = FALSE`.
+
+
+```r
+rel_crete <- biodiv_relief(
+  env$relief, relief_style = "hypso_swiss", sea_style = "coastal",
+  z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+
+alpha_cur <- fastbiodiv::biodiv_alpha(
+  cur_bin, tree = crete_tree, as_raster = TRUE, n_threads = 1L
+)
+canape_cur <- fastbiodiv::biodiv_canape(
+  cur_bin, tree = crete_tree, n_rand = 49L, n_chains = 4L,
+  as_raster = TRUE, seed = 42L, n_threads = 1L
+)
+
+out_dir <- file.path(tempdir(), "crete_fastrelief_bundle")
+bundle <- biodiv_auto_figures(
+  out_dir = out_dir,
+  alpha = alpha_cur,
+  beta = beta_res,
+  canape = canape_cur,
+  priority = prio_caz,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  waterlines = FALSE,
+  write_xlsx = FALSE,
+  dpi = 150L,
+  n_threads = 1L
+)
+```
+
+|Slot / Call      |Type & size                      |Description                                                                     |
+|:----------------|:--------------------------------|:-------------------------------------------------------------------------------|
+|`bundle$out_dir` |character (root path)            |Root bundle folder containing maps/, plots/, and tables/ subdirectories.        |
+|`bundle$maps`    |named character (8 map PNGs)     |Exported publication map PNGs (alpha, bivariate SR-PE, beta, CANAPE, priority). |
+|`bundle$plots`   |named character (0 plot PNGs)    |Exported diagnostic plot PNGs (e.g., zeta decay when zeta is supplied).         |
+|`bundle$tables`  |named character (4 summary CSVs) |Exported CSV summary tables (and optional multi-sheet Excel workbook).          | 
+
+Inspecting the live file inventory written by that single `biodiv_auto_figures()` call confirms non-zero outputs across both `maps/` and `tables/`:
+
+|Category    |Name                 |File                     | Size (KB)|
+|:-----------|:--------------------|:------------------------|---------:|
+|Map PNG     |map_alpha_SR         |map_alpha_SR.png         |     246.8|
+|Map PNG     |map_alpha_CWE        |map_alpha_CWE.png        |     245.1|
+|Map PNG     |map_alpha_PD         |map_alpha_PD.png         |     246.7|
+|Map PNG     |map_alpha_PE         |map_alpha_PE.png         |     245.1|
+|Map PNG     |map_bivariate_SR_PE  |map_bivariate_SR_PE.png  |     235.1|
+|Map PNG     |map_beta_Btotal_TD   |map_beta_Btotal_TD.png   |     311.3|
+|Map PNG     |map_canape           |map_canape.png           |     267.0|
+|Map PNG     |map_priority_rank    |map_priority_rank.png    |     270.4|
+|Summary CSV |alpha_summary        |alpha_summary.csv        |       0.4|
+|Summary CSV |beta_summary         |beta_summary.csv         |       0.5|
+|Summary CSV |canape_summary       |canape_summary.csv       |       0.2|
+|Summary CSV |priority_30x30_curve |priority_30x30_curve.csv |       5.4| 
+
+## 6. Automated cartographic QA (`biodiv_verify_map()`, `strict`, and `<= 2 px` colour-bar lock)
+
+Publication cartography pipelines benefit from explicit automated checks before manuscript assembly:
+
+1. **Pixel and `NA` mask integrity (`biodiv_verify_map()`):** verifies `nativeRaster` dimensions, strict opaque `alpha = 255` RGBA packing, `$source_raster` grid compatibility, painted counts, and byte-for-byte identity of every unpainted `NA` or uncoded pixel against the underlying relief base RGB bytes.
+2. **Map-width colour-bar alignment (`|dL|, |dR| <= 2 px`):** rendering a `frame_locked_colorbar = TRUE` map to PNG and comparing the leftmost and rightmost pixel columns of the map frame border against the bottom colour-bar border confirms alignment within the 2 px tolerance automatically.
+3. **Strict thematic guard (`strict = TRUE`):** requires a coverage-checked `gray_hillshade` base and rejects relief objects carrying pre-baked waterlines so defects fail loudly instead of slipping silently into publication figures.
+
+
+```r
+# Reversed MetBrewer "Hokusai1" (Mills, 2022) + manual #4A7D82 stop
+pal_hokusai <- grDevices::colorRampPalette(
+  c("#224B5E", "#4A7D82", "#94B594", "#EDC775",
+    "#E09351", "#DF7E66", "#B75347", "#6D2F20"),
+  space = "Lab"
+)(100L)
+
+m_cont <- biodiv_map_continuous(
+  alpha_cur$raster[["PE"]], relief = rel_crete, palette = pal_hokusai,
+  overlay_alpha = 0.66, legend_title = "Phylogenetic endemism (PE)",
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+m_can <- biodiv_map_canape(
+  canape_cur, relief = rel_crete, overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = FALSE, north_arrow = FALSE,
+  font_family = font_fam, n_threads = 1L
+)
+m_biv <- biodiv_map_bivariate(
+  exp_sr_cur, alpha_cur$raster[["PE"]], xlab = "Richness", ylab = "PE",
+  relief = rel_crete, overlay_alpha = 0.66, boundary = crete_boundary,
+  scalebar = FALSE, north_arrow = FALSE, font_family = font_fam,
+  n_threads = 1L
+)
+
+qa_list <- list(
+  "Continuous (PE)"       = biodiv_verify_map(m_cont),
+  "Categorical (CANAPE)"  = biodiv_verify_map(m_can),
+  "Bivariate (SR vs. PE)" = biodiv_verify_map(m_biv)
+)
+all(vapply(qa_list, `[[`, logical(1), "pass"))
+```
+
+```
+#> [1] TRUE
+
+```
+
+Next, we render `m_cont$plot` to a temporary `320 dpi` PNG and measure the exact pixel edges of the map frame and bottom colour bar directly:
+
+
+```r
+qa_png <- tempfile("crete_bar_qa_", fileext = ".png")
+ragg::agg_png(qa_png, width = 7.8, height = 4.1, units = "in", res = 320)
+plot(m_cont$plot)
+invisible(grDevices::dev.off())
+
+img <- png::readPNG(qa_png)
+H <- dim(img)[1L]
+W <- dim(img)[2L]
+ink <- (img[, , 1L] < 0.98) | (img[, , 2L] < 0.98) | (img[, , 3L] < 0.98)
+row_span <- rowSums(ink)
+
+map_rows <- which(seq_len(H) <= round(0.72 * H) & row_span > 0.70 * W)
+bar_rows <- which(seq_len(H) >= round(0.78 * H) & row_span > 0.70 * W)
+
+map_cols <- range(which(colMeans(ink[map_rows, , drop = FALSE]) > 0.5))
+bar_cols <- range(which(colMeans(ink[bar_rows, , drop = FALSE]) > 0.5))
+bar_delta <- c(
+  dL_px = abs(bar_cols[1L] - map_cols[1L]),
+  dR_px = abs(bar_cols[2L] - map_cols[2L])
+)
+stopifnot(all(bar_delta <= 2L))
+bar_delta
+```
+
+```
+#> dL_px dR_px 
+#>     1     1
+
+```
+
+|Map                   |Pass |Native valid |NA unpainted | Painted px| Unpainted NA px|Dims (H x W) |
+|:---------------------|:----|:------------|:------------|----------:|---------------:|:------------|
+|Continuous (PE)       |TRUE |TRUE         |TRUE         |     143728|          342896|444 x 1096   |
+|Categorical (CANAPE)  |TRUE |TRUE         |TRUE         |     116256|          370368|444 x 1096   |
+|Bivariate (SR vs. PE) |TRUE |TRUE         |TRUE         |     143728|          342896|444 x 1096   | 
+
+And the live pixel-edge check on the rendered `320 dpi` Crete PNG confirms alignment within the `<= 2 px` tolerance (`1 px` per edge on this layout):
+
+|Element                 | Left edge (px)| Right edge (px)| Width (px)|&#124;dL&#124; / &#124;dR&#124; (px) |
+|:-----------------------|--------------:|---------------:|----------:|:------------------------------------|
+|Map panel frame         |             68|            2429|       2362|reference                            |
+|Frame-locked colour bar |             67|            2430|       2364|1 px / 1 px (<= 2 px PASS)           | 
+
+Finally, passing a pre-baked waterline relief to `biodiv_map_continuous(..., strict = TRUE)` demonstrates how strict mode stops immediately instead of exporting a non-compliant thematic plate:
+
+
+```r
+rel_wl <- biodiv_relief(
+  env$relief, relief_style = "gray_hillshade",
+  waterlines = TRUE, n_threads = 1L
+)
+strict_check <- tryCatch(
+  {
+    biodiv_map_continuous(env$relief, relief = rel_wl, strict = TRUE)
+    "allowed"
+  },
+  error = function(e) conditionMessage(e)
+)
+strict_check
+```
+
+```
+#> [1] "Baked waterlines detected. Please rebuild."
+
+```
+
+## Practical rules of thumb
+
+- **Use `biodiv_plot_raincloud()` instead of bar walls:** displaying raw observations beside half-densities exposes skewness and sparse groups immediately.
+- **Label null intervals by their support:** `biodiv_plot_null()` distinguishes full distributions (`B >= 10`), small-sample strips (`B < 10`), and invariant statistics automatically.
+- **Run `biodiv_auto_figures(..., waterlines = FALSE, dpi = 600L)` for final journal bundles** and `dpi = 150L` during exploratory runs.
+- **Gate every plotting script with `stopifnot(biodiv_verify_map(mp)$pass)`** plus pixel-edge verification (`|dL|, |dR| <= 2 px`) before assembling manuscript figures.
+
+## References
+
+- Allen, M., Poggiali, D., Whitaker, K., Marshall, T. R., van Langen, J., & Kievit, R. A. (2021). Raincloud plots: a multi-platform tool for robust data visualization. *Wellcome Open Research*, 4, 63. https://doi.org/10.12688/wellcomeopenres.15191.2
+- Baselga, A. (2010). Partitioning the turnover and nestedness components of beta diversity. *Global Ecology and Biogeography*, 19(1), 134-143. https://doi.org/10.1111/j.1466-8238.2009.00490.x
+- Carvalho, J. C., Cardoso, P., & Gomes, P. (2012). Determining the relative roles of species replacement and species richness differences in generating beta-diversity patterns. *Global Ecology and Biogeography*, 21(7), 760-771. https://doi.org/10.1111/j.1466-8238.2011.00694.x
+- Lenoir, J., Gégout, J. C., Marquet, P. A., de Ruffray, P., & Brisse, H. (2008). A significant upward shift in plant species optimum elevation during the 20th century. *Science*, 320(5884), 1768-1771. https://doi.org/10.1126/science.1156831
+- Mills, B. R. (2022). *MetBrewer* (R package version 0.2.0). CRAN. https://doi.org/10.32614/CRAN.package.MetBrewer
+- Moilanen, A., Franco, A. M. A., Early, R. I., Fox, R., Wintle, B., & Thomas, C. D. (2005). Prioritizing multiple-use landscapes for conservation: methods for large multi-species planning problems. *Proceedings of the Royal Society B: Biological Sciences*, 272(1575), 1885-1891. https://doi.org/10.1098/rspb.2005.3164
+- Podani, J., & Schmera, D. (2011). A new conceptual and methodological framework for exploring and explaining pattern in presence-absence data. *Oikos*, 120(11), 1625-1638. https://doi.org/10.1111/j.1600-0706.2011.19451.x

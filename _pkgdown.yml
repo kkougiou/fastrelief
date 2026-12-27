@@ -1,0 +1,73 @@
+url: https://kkougiou.github.io/fastrelief/
+
+code:
+  width: 72
+
+template:
+  package: esmversetemplate
+  bootstrap: 5
+  light-switch: true
+  math-rendering: katex
+  opengraph:
+    image:
+      src: man/figures/logo.png
+      alt: fastrelief
+
+navbar:
+  components:
+    articles:
+      text: Articles
+      menu:
+        - text: "1. Visual palette, relief, and map gallery"
+          href: articles/01-visual-palette-and-relief-gallery.html
+        - text: "2. Diagnostic plots, batch export, and cartographic QA"
+          href: articles/02-diagnostic-plots-and-qa.html
+
+articles:
+  - title: Get started
+    navbar: ~
+    contents:
+      - fastrelief
+  - title: Crete Visual Gallery & Diagnostic Guides
+    desc: Precomputed tutorials on the synthetic Crete Virtual Flora (EPSG:2100) draped over 250 m Copernicus DEM GLO-90 relief.
+    contents:
+      - articles/01-visual-palette-and-relief-gallery
+      - articles/02-diagnostic-plots-and-qa
+
+reference:
+  - title: Topographic Relief & Native Compositing
+    desc: Compiled C++17 OpenMP SwissTopo/Imhof hillshade, hypsometric tints, bathymetry, scientific palettes, halo labels, and locator insets.
+    contents:
+      - biodiv_relief
+      - biodiv_palette
+      - biodiv_halo_labels
+      - biodiv_locator_inset
+      - fastrelief_has_openmp
+  - title: Publication Biodiversity & Spatial Maps
+    desc: Continuous, categorical, bivariate, CANAPE, Getis-Ord Gi*, bioregion, connectivity, and shared-scale multi-panel map constructors.
+    contents:
+      - biodiv_map_continuous
+      - biodiv_map_categorical
+      - biodiv_map_bivariate
+      - biodiv_map_canape
+      - biodiv_map_gstar
+      - biodiv_map_bioregions
+      - biodiv_map_connectivity
+      - biodiv_map_grid
+  - title: Diagnostic Plots, Auto-Figures & Verification
+    desc: Raincloud distributions, beta-diversity and elevation-shift plots, prioritisation curves, null-model diagnostics, batch export, and pixel QA.
+    contents:
+      - biodiv_plot_raincloud
+      - biodiv_plot_beta
+      - biodiv_plot_elev_shift
+      - biodiv_plot_prioritize
+      - biodiv_plot_null
+      - biodiv_auto_figures
+      - biodiv_verify_map
+
+home:
+  links:
+    - text: R-universe
+      href: https://kkougiou.r-universe.dev
+    - text: GitHub releases and Zenodo archive links
+      href: https://github.com/kkougiou/fastrelief/releases

@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='590.40pt' height='288.00pt' viewBox='0 0 590.40 288.00'>
+<g class='svglite'>
+<defs>
+  <style type='text/css'><![CDATA[
+    .svglite line, .svglite polyline, .svglite polygon, .svglite path, .svglite rect, .svglite circle {
+      fill: none;
+      stroke: #000000;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-miterlimit: 10.00;
+    }
+    .svglite text {
+      white-space: pre;
+    }
+    .svglite g.glyphgroup path {
+      fill: inherit;
+      stroke: none;
+    }
+  ]]></style>
+</defs>
+<rect width='100%' height='100%' style='stroke: none; fill: #FFFFFF;'/>
+<defs>
+  <clipPath id='cpMC4wMHw1OTAuNDB8MC4wMHwyODguMDA='>
+    <rect x='0.00' y='0.00' width='590.40' height='288.00' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw1OTAuNDB8MC4wMHwyODguMDA=)'>
+<rect x='-0.000000000000064' y='0.00' width='590.40' height='288.00' style='stroke-width: 1.18; stroke: none; fill: #FFFFFF;' />
+</g>
+<defs>
+  <clipPath id='cpMzguNjB8NTg0LjMyfDYuMDh8MjUyLjEy'>
+    <rect x='38.60' y='6.08' width='545.72' height='246.05' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMzguNjB8NTg0LjMyfDYuMDh8MjUyLjEy)'>
+<rect x='38.60' y='6.08' width='545.72' height='246.05' style='stroke-width: 1.18; stroke: none; fill: #FFFFFF;' />
+<polyline points='38.60,212.98 584.32,212.98 ' style='stroke-width: 0.75; stroke: #EAECEF; stroke-linecap: butt;' />
+<polyline points='38.60,157.06 584.32,157.06 ' style='stroke-width: 0.75; stroke: #EAECEF; stroke-linecap: butt;' />
+<polyline points='38.60,101.14 584.32,101.14 ' style='stroke-width: 0.75; stroke: #EAECEF; stroke-linecap: butt;' />
+<polyline points='38.60,45.22 584.32,45.22 ' style='stroke-width: 0.75; stroke: #EAECEF; stroke-linecap: butt;' />
+<line x1='176.37' y1='252.12' x2='176.37' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<line x1='259.84' y1='252.12' x2='259.84' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<line x1='161.00' y1='252.12' x2='161.00' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<line x1='236.62' y1='252.12' x2='236.62' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<line x1='63.41' y1='252.12' x2='63.41' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<line x1='192.38' y1='252.12' x2='192.38' y2='244.74' style='stroke-width: 1.39; stroke: #5B7C99; stroke-opacity: 0.85; stroke-linecap: butt;' />
+<circle cx='176.37' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<circle cx='259.84' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<circle cx='161.00' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<circle cx='236.62' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<circle cx='63.41' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<circle cx='192.38' cy='240.94' r='3.17' style='stroke-width: 0.79; stroke: #FFFFFF; stroke-opacity: 0.85; fill: #5B7C99; fill-opacity: 0.85;' />
+<line x1='559.52' y1='252.12' x2='559.52' y2='6.08' style='stroke-width: 1.92; stroke: #C0392B; stroke-linecap: butt;' />
+<text x='181.60' y='20.62' text-anchor='middle' style='font-size: 9.72px; font-style: italic;fill: #334E68; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='257.94px' lengthAdjust='spacingAndGlyphs'>Small null sample (B = 6 &lt; 10; raw draws) | p (two.sided) = 0.286</text>
+</g>
+<g clip-path='url(#cpMC4wMHw1OTAuNDB8MC4wMHwyODguMDA=)'>
+<polyline points='38.60,252.12 38.60,6.08 ' style='stroke-width: 0.96; stroke: #222222; stroke-linecap: butt;' />
+<text x='33.13' y='216.34' text-anchor='end' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='12.19px' lengthAdjust='spacingAndGlyphs'>0.3</text>
+<text x='33.13' y='160.42' text-anchor='end' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='12.19px' lengthAdjust='spacingAndGlyphs'>0.4</text>
+<text x='33.13' y='104.50' text-anchor='end' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='12.19px' lengthAdjust='spacingAndGlyphs'>0.5</text>
+<text x='33.13' y='48.58' text-anchor='end' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='12.19px' lengthAdjust='spacingAndGlyphs'>0.6</text>
+<polyline points='38.60,252.12 584.32,252.12 ' style='stroke-width: 0.96; stroke: #222222; stroke-linecap: butt;' />
+<text x='127.74' y='264.31' text-anchor='middle' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='14.62px' lengthAdjust='spacingAndGlyphs'>760</text>
+<text x='231.29' y='264.31' text-anchor='middle' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='14.62px' lengthAdjust='spacingAndGlyphs'>765</text>
+<text x='334.84' y='264.31' text-anchor='middle' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='14.62px' lengthAdjust='spacingAndGlyphs'>770</text>
+<text x='438.39' y='264.31' text-anchor='middle' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='14.62px' lengthAdjust='spacingAndGlyphs'>775</text>
+<text x='541.94' y='264.31' text-anchor='middle' style='font-size: 9.76px;fill: #222222; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='14.62px' lengthAdjust='spacingAndGlyphs'>780</text>
+<text x='311.46' y='278.49' text-anchor='middle' style='font-size: 12.20px; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='121.88px' lengthAdjust='spacingAndGlyphs'>Co-occurrence statistic</text>
+<text transform='translate(14.47,129.10) rotate(-90)' text-anchor='middle' style='font-size: 12.20px; font-family: "Palatino Linotype", "TeX Gyre Pagella", "Palatino", Georgia, serif;' textLength='67.45px' lengthAdjust='spacingAndGlyphs'>Null density</text>
+</g>
+</g>
+</svg>

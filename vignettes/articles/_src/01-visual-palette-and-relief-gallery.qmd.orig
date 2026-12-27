@@ -1,0 +1,924 @@
+---
+title: "1. Visual palette, relief, and map gallery"
+format: html
+---
+
+::: {.callout-note}
+## Data sources and virtual Crete teaching dataset
+All species records (`Creta_orophila` and the 12-species virtual community), climate projections, and reserve polygons used in this gallery are **simulated teaching datasets** from `esmverse`, while the illustrative offshore depth profile in Section 3 is generated locally from coast distance. The DEM-derived coastline (`crete_boundary`) follows the land mask of the Crete elevation grid (250 m relief, `EPSG:2100`, Greek Grid). The offshore depths are illustrative and do not represent hydrographic soundings.
+
+**Crete elevation data**
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+:::
+
+Every spatial map in `fastrelief` follows one concise pattern: compute a reusable topographic relief base once with `biodiv_relief()` (Horn, 1981; Imhof, 1982), then pass any `terra::SpatRaster` or ESM-verse result object (`fastbiodiv`, `fastcons`) into a `biodiv_map_*()` constructor. Built directly on `terra`, `sf`, `ggplot2`, `ggspatial`, and `patchwork` (complementing general-purpose mapping suites such as `tidyterra`; Hernangómez, 2023), `fastrelief` composites thematic rasters in a single compiled C++17 pass into an opaque R `nativeRaster` (Porter & Duff, 1984), retaining the underlying relief RGB bytes on every unpainted `NA` cell while aligning frame-locked bottom colour bars within 2 px of each map panel edge on tested layouts.
+
+This visual gallery showcases the three topographic relief bases, four primary sea and bathymetry styles (`flat`, `coastal`, `bathymetry`, `bathy_deep`; legacy depth shading is also supported), all seven built-in palettes, perceptual scale stretches, a warming mask, core spatial map types, ESM-verse wrappers, shared-scale vertical grids, and locator insets live on Crete.
+
+## 1. Load Crete data and build reusable relief bases (`biodiv_relief()`)
+
+One call to `esmverse::crete_load_env(include_relief = TRUE)` loads the aligned 1 km current climate predictors (`$current`), four future scenarios (`$scenarios`), and the 250 m Copernicus DEM GLO-90 elevation raster (`$relief`, `444 x 1,096` pixels, `EPSG:2100`). First we attach the packages and load the bundled Crete data.
+
+```{r}
+library(fastrelief)
+library(esmverse)
+library(fastbiodiv)
+library(fastcons)
+library(terra)
+library(sf)
+library(ggplot2)
+library(patchwork)
+
+font_fam <- if (.Platform$OS.type == "windows" &&
+                file.exists("C:/Windows/Fonts/pala.ttf")) {
+  "Palatino Linotype"
+} else {
+  "serif"
+}
+
+env <- crete_load_env(include_relief = TRUE)
+data("crete_boundary", "crete_reserves", package = "esmverse")
+data("crete_tree", "crete_community_probs", package = "esmverse")
+fastrelief_has_openmp()
+```
+
+Next, we assemble the 12-species virtual community rasters (`present` and `future_ssp585`), expected species richness, projected richness change, projected warming, and geographic place labels passed to `biodiv_halo_labels()` (following cartographic label-placement principles of Imhof, 1975).
+
+```{r}
+build_comm <- function(prob_mat, template, cells) {
+  rasters <- lapply(seq_len(ncol(prob_mat)), function(j) {
+    r <- terra::rast(template)
+    vals <- rep(NA_real_, terra::ncell(r))
+    vals[cells] <- prob_mat[, j]
+    terra::values(r) <- vals
+    names(r) <- colnames(prob_mat)[j]
+    r
+  })
+  do.call(c, rasters)
+}
+
+comm_cur <- build_comm(
+  crete_community_probs$present, env$current[[1]],
+  crete_community_probs$cells
+)
+comm_fut <- build_comm(
+  crete_community_probs$future_ssp585, env$current[[1]],
+  crete_community_probs$cells
+)
+cur_bin <- (comm_cur >= 0.50) * 1L
+exp_sr_cur <- terra::app(comm_cur, sum)
+exp_sr_fut <- terra::app(comm_fut, sum)
+delta_sr <- exp_sr_fut - exp_sr_cur
+warming_585 <- env$scenarios$gcm2_ssp585[["temp"]] - env$current[["temp"]]
+
+crete_places <- data.frame(
+  x = c(501000, 579000, 643000, 570000, 560000),
+  y = c(3910000, 3897000, 3889000, 3944000, 3856000),
+  label = c("Lefka Ori", "Mt. Psiloritis", "Mt. Dikti",
+            "Cretan Sea", "Libyan Sea"),
+  fontface = c("bold", "bold", "bold", "italic", "italic"),
+  colour = c("#111827", "#111827", "#111827", "#24476B", "#24476B"),
+  size = c(3.2, 3.2, 3.2, 2.9, 2.9),
+  stringsAsFactors = FALSE
+)
+```
+
+Now we precompute Crete's three topographic relief styles once (`"hypso_swiss"`, `"gray_hillshade"`, and `"grayscale"`). Using `z_factor = 3.2`, `shade_k = c(0.24, 0.92)`, and `local_relief_radius_m = 3000` on `"hypso_swiss"` gives crisp Swiss-style Imhof mountain definition across Lefka Ori, Mt. Psiloritis, and Mt. Dikti.
+
+```{r}
+rel_crete <- biodiv_relief(
+  env$relief,
+  relief_style = "hypso_swiss",
+  sea_style = "coastal",
+  z_factor = 3.2,
+  shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000,
+  n_threads = 1L
+)
+
+rel_gray <- biodiv_relief(
+  env$relief,
+  relief_style = "gray_hillshade",
+  sea_style = "coastal",
+  n_threads = 1L
+)
+
+rel_gs <- biodiv_relief(
+  env$relief,
+  relief_style = "grayscale",
+  sea_style = "coastal",
+  z_factor = 3.2,
+  shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000,
+  n_threads = 1L
+)
+```
+
+```{r}
+#| echo: false
+#| results: asis
+tbl_rel <- data.frame(
+  `Slot / Call` = c(
+    "`rel_crete$rgb_raw`", "`rel_crete$coast_dist_m`",
+    "`rel_crete$nrow / $ncol`", "`rel_crete$ext / $crs`",
+    "`rel_crete$template`"
+  ),
+  `Type & size` = c(
+    sprintf("raw (%s bytes)", format(length(rel_crete$rgb_raw), big.mark = ",")),
+    sprintf("numeric (%s px)", format(length(rel_crete$coast_dist_m), big.mark = ",")),
+    sprintf("%d x %d px", rel_crete$nrow, rel_crete$ncol),
+    "numeric extent / EPSG:2100 WKT",
+    "SpatRaster (250 m aligned template)"
+  ),
+  `Description` = c(
+    "Precomputed 3-channel RGB relief buffer composited beneath every map.",
+    "Exact 2D Euclidean offshore coast distance (metres) used for sea shading.",
+    "Full 250 m Copernicus DEM grid covering Crete and surrounding seas.",
+    "Projected bounding box and CRS passed directly to ggplot2::coord_sf().",
+    "Empty grid template checked against rasters under strict or stretched scales."
+  ),
+  check.names = FALSE
+)
+cat(paste(knitr::kable(tbl_rel, format = "pipe"), collapse = "\n"), "\n")
+```
+
+Inspecting `summary()` across all three relief objects confirms identical geometry and `baked_waterlines = FALSE` by default:
+
+```{r}
+#| echo: false
+#| results: asis
+rel_sum <- rbind(summary(rel_crete), summary(rel_gray), summary(rel_gs))
+cat(
+  paste(
+    knitr::kable(
+      rel_sum[, c("nrow", "ncol", "relief_style", "sea_style", "baked_waterlines")],
+      format = "pipe", row.names = FALSE
+    ),
+    collapse = "\n"
+  ),
+  "\n"
+)
+```
+
+## 2. Relief style gallery (`hypso_swiss` vs `gray_hillshade` vs `grayscale`)
+
+Switch across the three tabs below to compare Crete's 250 m topographic bases directly at full column width (`overlay_alpha = 0` keeps the relief untouched beneath vector boundaries and `biodiv_halo_labels()`).
+
+::: {.panel-tabset}
+
+### `hypso_swiss`
+
+```{r}
+#| label: gal-relief-hypso
+#| code-fold: true
+#| code-summary: "Show hypso_swiss map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Swiss-style Imhof 11-stop hypsometric relief (relief_style = 'hypso_swiss', z_factor = 3.2, shade_k = c(0.24, 0.92), local_relief_radius_m = 3000) across Crete with 16-angle haloed place labels."
+#| fig-alt: "Topographic map of Crete rendered in Swiss-style Imhof hypsometric relief transitioning from sage coastal lowlands through warm ochre foothills to alpine grey-white summits, with haloed labels for Lefka Ori, Mt. Psiloritis, Mt. Dikti, Cretan Sea, and Libyan Sea."
+biodiv_map_continuous(
+  env$relief, relief = rel_crete, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+### `gray_hillshade`
+
+```{r}
+#| label: gal-relief-gray
+#| code-fold: true
+#| code-summary: "Show gray_hillshade map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Neutral grey Horn hillshade (relief_style = 'gray_hillshade', 30 deg altitude, 270 deg azimuth) eliminating elevation hue shifts beneath thematic biodiversity surfaces."
+#| fig-alt: "Neutral greyscale Horn hillshade map of Crete with coastline boundary, haloed mountain and sea names, scalebar, and north arrow."
+biodiv_map_continuous(
+  env$relief, relief = rel_gray, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+### `grayscale`
+
+```{r}
+#| label: gal-relief-grayscale
+#| code-fold: true
+#| code-summary: "Show grayscale map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Five-light multidirectional warm-tinted grayscale hillshade across four azimuths (relief_style = 'grayscale') with local-relief ridge accent and coastal sea shading."
+#| fig-alt: "Five-light multidirectional grayscale topographic map of Crete emphasizing incised gorges and mountain ridges beneath crisp haloed place labels."
+biodiv_map_continuous(
+  env$relief, relief = rel_gs, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+:::
+
+::: {.callout-tip}
+## Choosing `hypso_swiss` vs `gray_hillshade` and `overlay_alpha`
+Use **`hypso_swiss`** with **`overlay_alpha = 0`** as a vivid terrain backdrop beneath point occurrences, reserve polygons, and sampling designs, or with **`overlay_alpha = 0.66`** for Imhof-draped thematic rasters. Switch to **`gray_hillshade`** (the default whenever `dem` is supplied directly to `biodiv_map_*()`) whenever strict zero-hue-bias thematic separation is required under `strict = TRUE`.
+:::
+
+## 3. Sea shading, bathymetry, and `waterlines = FALSE` gallery
+
+`biodiv_relief()` supports four primary marine backgrounds: uniform `"flat"` (`#D7E3EC`), coast-distance `"coastal"` (alias `"gradient"`), `"bathymetry"` (original 8-stop ESM-verse soft shelf-to-basin ramp mapped from `0` to `-4,000 m`), and `"bathy_deep"` (original 8-stop high-contrast oceanic ramp), plus a `"legacy"` 3-colour depth option.
+
+Because bathymetric modes require explicit non-positive depths in metres (`terra::units(bathy) <- "m"`), below we generate an **illustrative simulated offshore bathymetric profile** locally from Crete's coast distance using a bounded exponential curve spanning `-20 m` near shore toward a `-2,220 m` deep-basin asymptote purely for visual comparison; empirical manuscripts should supply measured bathymetry such as EMODnet or ETOPO 2022 (NOAA National Centers for Environmental Information, 2022).
+
+```{r}
+d_km <- rel_crete$coast_dist_m / 1000
+is_sea <- is.na(terra::values(env$relief, mat = FALSE))
+depth_v <- ifelse(
+  is_sea,
+  -20 - 2200 * (1 - exp(-(d_km / 26)^1.15)),
+  NA_real_
+)
+bathy_sim <- terra::setValues(terra::rast(env$relief), depth_v)
+terra::units(bathy_sim) <- "m"
+
+rel_flat <- biodiv_relief(
+  env$relief, relief_style = "hypso_swiss", sea_style = "flat",
+  z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+rel_bathy <- biodiv_relief(
+  env$relief, bathy = bathy_sim, relief_style = "hypso_swiss",
+  sea_style = "bathymetry", z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+rel_deep <- biodiv_relief(
+  env$relief, bathy = bathy_sim, relief_style = "hypso_swiss",
+  sea_style = "bathy_deep", z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+```
+
+::: {.panel-tabset}
+
+### `sea_style = "flat"`
+
+```{r}
+#| label: gal-sea-flat
+#| code-fold: true
+#| code-summary: "Show flat sea map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Uniform flat sea canvas (sea_style = 'flat', #D7E3EC) maximizing figure-ground contrast for crisp thematic overlays and inset cards."
+#| fig-alt: "Crete Swiss-style relief map surrounded by uniform pale slate-blue flat sea shading with zero offshore contours."
+biodiv_map_continuous(
+  env$relief, relief = rel_flat, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+### `sea_style = "coastal"`
+
+```{r}
+#| label: gal-sea-coastal
+#| code-fold: true
+#| code-summary: "Show coastal sea map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Distance-based coastal sea gradient (sea_style = 'coastal' / 'gradient') transitioning smoothly from near-shore #C8DCE8 to offshore #A2BCCD without waterlines."
+#| fig-alt: "Crete Swiss-style relief map surrounded by a smooth Euclidean coast-distance sea gradient brightening near the coastline and deepening offshore."
+biodiv_map_continuous(
+  env$relief, relief = rel_crete, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+### `sea_style = "bathymetry"`
+
+```{r}
+#| label: gal-sea-bathymetry
+#| code-fold: true
+#| code-summary: "Show soft bathymetry map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Original eight-stop soft shelf-to-basin bathymetry (sea_style = 'bathymetry') rendered on an illustrative locally generated offshore depth raster in metres."
+#| fig-alt: "Crete Swiss-style relief map surrounded by softly shaded pale coastal shelf waters deepening smoothly into slate-blue offshore basins using the ESM-verse bathymetry ramp."
+biodiv_map_continuous(
+  env$relief, relief = rel_bathy, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+### `sea_style = "bathy_deep"`
+
+```{r}
+#| label: gal-sea-bathy-deep
+#| code-fold: true
+#| code-summary: "Show bathy_deep map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "High-contrast deep oceanic bathymetry (sea_style = 'bathy_deep') rendered on the same simulated offshore depth raster."
+#| fig-alt: "Crete Swiss-style relief map surrounded by a rich eight-stop deep-navy to pale-blue bathymetric sea ramp."
+biodiv_map_continuous(
+  env$relief, relief = rel_deep, overlay_alpha = 0,
+  legend_title = NULL, frame_locked_colorbar = FALSE,
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)$plot + guides(colour = "none")
+```
+
+:::
+
+::: {.callout-warning}
+## Why `waterlines = FALSE` is the default
+Offshore coastal waterlines can add decorative texture on standalone atlas maps, yet on multi-panel biodiversity figures they compete visually with coastline boundaries, small offshore islets, and inset frames, and can introduce aliasing moiré at journal column sizes. Both `biodiv_relief()` and `biodiv_map_*()` therefore default to `waterlines = FALSE`, and passing `strict = TRUE` rejects relief objects carrying pre-baked waterlines.
+:::
+
+## 4. Built-in palettes and external palette interoperability (`biodiv_palette()`)
+
+`biodiv_palette()` supplies seven zero-dependency palettes covering sequential (base R's HCL `"Batlow"` approximation of Crameri et al., 2020), diverging (`spectral_diverging`), hypsometric (`hypso_swiss`), bathymetric (`bathy_deep`), CANAPE (`canape_okabe`, derived from Okabe & Ito, 2008 and `canaper`, Nitta et al., 2023, with two local substitutions), temporal `Gi*` (`gstar_7class`), and 3 x 3 bivariate (`bivariate_3x3`, Stevens 2015 / `biscale` `DkBlue`, Prener et al., 2025) scales.
+
+Users are never restricted to the seven built-in schemes: continuous mappers accept arbitrary hex ramps interpolated smoothly in CIE Lab space, categorical and wrapper mappers accept class-length hex vectors, `biodiv_map_bivariate()` accepts any 9-colour vector (`"1-1"` to `"3-3"` keys when named), and `biodiv_plot_null()` accepts 1 to 3 hex colours. To illustrate external palette interoperability without adding package dependencies, the gallery below defines three custom hex vectors:
+
+- **`pal_hokusai`:** the seven stops of `MetBrewer::met.brewer("Hokusai1")` (Mills, 2022) reversed from deep teal to burnt sienna with one manually inserted intermediate teal stop (`#4A7D82`) before CIE Lab ramp interpolation.
+- **`pal_div_stone`:** a custom five-stop crimson-to-blue diverging ramp centred on glare-free warm stone (`#DDD9CE`).
+- **`pal_blueor`:** the 3 x 3 `BlueOr` bivariate palette from `biscale::bi_pal("BlueOr", dim = 3)` (Prener, Grossenbacher, & Zehr, 2025).
+
+```{r}
+# External palette interoperability examples (custom hex vectors)
+# 1. Reversed MetBrewer "Hokusai1" (Mills, 2022) + manual #4A7D82 stop
+pal_hokusai <- grDevices::colorRampPalette(
+  c("#224B5E", "#4A7D82", "#94B594", "#EDC775",
+    "#E09351", "#DF7E66", "#B75347", "#6D2F20"),
+  space = "Lab"
+)(100L)
+
+pal_spectral <- rev(biodiv_palette("spectral_diverging", 100L))
+
+# 2. Custom warm-stone (#DDD9CE) diverging change ramp
+pal_div_stone <- c("#9E1B32", "#E07A5F", "#DDD9CE", "#5A9AC6", "#2166AC")
+
+# 3. biscale "BlueOr" 3 x 3 stops (Prener et al., 2025)
+pal_blueor <- c(
+  "1-1" = "#d3d3d3", "2-1" = "#d8a386", "3-1" = "#dd6a29",
+  "1-2" = "#7ebbd2", "2-2" = "#819185", "3-2" = "#845e29",
+  "1-3" = "#169dd0", "2-3" = "#167984", "3-3" = "#174f28"
+)
+```
+
+```{r}
+#| label: gal-palettes-svg
+#| dev: svglite
+#| code-fold: true
+#| code-summary: "Show palette swatch chart code"
+#| fig.width: 8.2
+#| fig.height: 4.5
+#| fig.cap: "Vector swatch strip showing the seven built-in fastrelief palettes alongside three user-supplied hex ramps illustrating custom palette interoperability: reversed MetBrewer Hokusai1 plus a manual teal stop (Mills, 2022), a custom warm-stone diverging ramp, and biscale BlueOr 3 x 3 (Prener et al., 2025)."
+#| fig-alt: "Horizontal colour swatch chart displaying ten palettes: batlow, spectral_diverging, hypso_swiss, bathy_deep, canape_okabe, gstar_7class, bivariate_3x3, Hokusai1 plus teal sequential, custom warm-stone diverging, and biscale BlueOr 3x3."
+pal_list <- list(
+  batlow             = biodiv_palette("batlow", 15L),
+  spectral_diverging = biodiv_palette("spectral_diverging", 15L),
+  hypso_swiss        = biodiv_palette("hypso_swiss", 15L),
+  bathy_deep         = biodiv_palette("bathy_deep", 15L),
+  canape_okabe       = unname(biodiv_palette("canape_okabe")),
+  gstar_7class       = unname(biodiv_palette("gstar_7class")),
+  bivariate_3x3      = unname(biodiv_palette("bivariate_3x3")),
+  `Hokusai1 + teal`    = pal_hokusai[round(seq(1, 100, length.out = 15L))],
+  `Custom stone div.`  = grDevices::colorRampPalette(
+    pal_div_stone, space = "Lab"
+  )(15L),
+  `biscale BlueOr 3x3` = unname(pal_blueor)
+)
+
+sw_rows <- lapply(seq_along(pal_list), function(i) {
+  cols <- pal_list[[i]]
+  k <- length(cols)
+  data.frame(
+    y = length(pal_list) - i + 1,
+    xmin = (seq_len(k) - 1) / k,
+    xmax = seq_len(k) / k,
+    fill = cols,
+    stringsAsFactors = FALSE
+  )
+})
+sw_df <- do.call(rbind, sw_rows)
+lbl_df <- data.frame(
+  y = rev(seq_along(pal_list)),
+  label = names(pal_list),
+  group = c(rep("Built-in", 7L), rep("Custom", 3L)),
+  stringsAsFactors = FALSE
+)
+
+ggplot(sw_df) +
+  geom_rect(
+    aes(xmin = xmin, xmax = xmax, ymin = y - 0.35, ymax = y + 0.35,
+        fill = fill),
+    colour = "#FFFFFF", linewidth = 0.35
+  ) +
+  geom_text(
+    data = lbl_df, aes(x = -0.025, y = y, label = label),
+    hjust = 1, fontface = "bold", family = font_fam,
+    size = 3.7, colour = "#12201E"
+  ) +
+  geom_text(
+    data = lbl_df, aes(x = 1.025, y = y, label = group),
+    hjust = 0, fontface = "italic", family = font_fam,
+    size = 3.3, colour = "#475B58"
+  ) +
+  scale_fill_identity() +
+  coord_cartesian(
+    xlim = c(-0.38, 1.20), ylim = c(0.45, length(pal_list) + 0.55),
+    clip = "off"
+  ) +
+  theme_void(base_size = 12.2, base_family = font_fam) +
+  theme(
+    plot.background = element_rect(fill = "#FFFFFF", colour = NA),
+    panel.background = element_rect(fill = "#FFFFFF", colour = NA),
+    plot.margin = ggplot2::margin(8, 12, 8, 12)
+  )
+```
+
+## 5. Perceptual scale stretches and a warming mask
+
+When many cells have low phylogenetic endemism (`PE`), a linear scale may obscure differences among them. Applying a perceptual stretch $g(x)$ redistributes colour resolution across the bulk of the landscape while keeping original-unit tick marks positioned at $u(b) = (g(b) - g(x_{\min})) / (g(x_{\max}) - g(x_{\min}))$:
+
+$$
+\begin{aligned}
+g_{\text{sqrt}}(x) &= \sqrt{x}, \quad x \ge 0, \\
+g_{\text{pow}}(x; \gamma) &= x^{\gamma}, \quad x \ge 0,\; \gamma > 0, \\
+g_{\text{asinh}}(x; s) &= \operatorname{arsinh}\!\left(\frac{x}{s}\right), \quad x \in \mathbb{R},\; s > 0.
+\end{aligned}
+$$
+
+To guarantee that stretches and binary `no_analogue_mask` flags never blur cell boundaries via resampling, `biodiv_map_continuous()` verifies that the input raster matches `relief$template` exactly. Below we compute Crete's Phylogenetic Endemism (`PE`), project the analytical grids onto the 250 m relief template using exact nearest-neighbour (`method = "near"`, zero interpolation), and use `warm_250m >= 5.05` to illustrate the masking option. The grey cells meet this local warming threshold (°C). The example performs no multivariate search for climate analogues.
+
+```{r}
+alpha_cur <- fastbiodiv::biodiv_alpha(
+  cur_bin, tree = crete_tree, as_raster = TRUE, n_threads = 1L
+)
+
+pe_250m <- terra::project(
+  alpha_cur$raster[["PE"]], env$relief, method = "near"
+)
+dsr_250m <- terra::project(delta_sr, env$relief, method = "near")
+sr_fut_250m <- terra::project(exp_sr_fut, env$relief, method = "near")
+warm_250m <- terra::project(warming_585, env$relief, method = "near")
+noan_250m <- terra::ifel(
+  is.na(warm_250m), NA_integer_,
+  terra::ifel(warm_250m >= 5.05, 1L, 0L)
+)
+```
+
+Next, we construct the four stretched and masked Crete maps for direct comparison across the tabs below:
+
+```{r}
+pe_breaks <- c(0, 0.02, 0.06, 0.12, 0.22)
+
+mp_pe_id <- biodiv_map_continuous(
+  pe_250m, relief = rel_crete, palette = pal_hokusai,
+  limits = c(0, 0.22), breaks = pe_breaks, tick_exponent = -2L,
+  transform = "identity", overlay_alpha = 0.66,
+  legend_title = "Phylogenetic endemism (linear)",
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_pe_sqrt <- biodiv_map_continuous(
+  pe_250m, relief = rel_crete, palette = pal_hokusai,
+  limits = c(0, 0.22), breaks = pe_breaks, tick_exponent = -2L,
+  transform = "sqrt", overlay_alpha = 0.66,
+  legend_title = "Phylogenetic endemism",
+  boundary = crete_boundary, scalebar = FALSE, north_arrow = FALSE,
+  font_family = font_fam, n_threads = 1L
+)
+
+mp_pe_pow <- biodiv_map_continuous(
+  pe_250m, relief = rel_crete, palette = pal_hokusai,
+  limits = c(0, 0.22), breaks = pe_breaks, tick_exponent = -2L,
+  transform = "pow", transform_param = 0.35, overlay_alpha = 0.66,
+  legend_title = "Phylogenetic endemism (gamma = 0.35)",
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_dsr_asinh <- biodiv_map_continuous(
+  dsr_250m, relief = rel_crete, palette = pal_div_stone,
+  limits = c(-2.2, 2.2), breaks = c(-2.2, -1.0, -0.3, 0, 0.3, 1.0, 2.2),
+  transform = "signed_asinh", transform_param = 0.35, overlay_alpha = 0.66,
+  legend_title = "Projected richness change (GCM2 SSP585 - Present)",
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_noan <- biodiv_map_continuous(
+  sr_fut_250m, relief = rel_crete, palette = pal_spectral,
+  limits = c(0, 3.0), breaks = c(0, 0.75, 1.5, 2.25, 3.0),
+  no_analogue_mask = noan_250m, overlay_alpha = 0.66,
+  legend_title = "Future richness (SSP585), grey marks warming >= 5.05 °C",
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+```
+
+::: {.panel-tabset}
+
+### `identity` vs `sqrt`
+
+```{r}
+#| label: gal-stretch-id-sqrt
+#| code-fold: true
+#| code-summary: "Show identity vs sqrt plate code"
+#| fig.width: 7.8
+#| fig.height: 7.9
+#| fig.cap: "Vertical comparison of (a) linear identity scaling versus (b) sqrt perceptual stretching on skewed Crete Phylogenetic Endemism (tick_exponent = -2 scales ticks cleanly to x10^-2 original units)."
+#| fig-alt: "Two vertically stacked Crete maps of phylogenetic endemism over Swiss-style relief: the top linear panel compresses lowlands into dark blue-green, whereas the bottom sqrt panel reveals fine-scale foothill and gorge endemism gradients."
+biodiv_map_grid(
+  list(mp_pe_id, mp_pe_sqrt),
+  ncol = 1L,
+  tag_levels = "a",
+  font_family = font_fam
+)
+```
+
+### `pow` ($\gamma = 0.35$)
+
+```{r}
+#| label: gal-stretch-pow
+#| code-fold: true
+#| code-summary: "Show power stretch map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Stronger power-law stretch (transform = 'pow', transform_param = 0.35) resolving subtle coastal and mid-elevation Phylogenetic Endemism differences while retaining original-unit ticks."
+#| fig-alt: "Crete phylogenetic endemism map stretched with gamma equals 0.35 over Swiss-style relief, showing expanded colour separation across lower endemism zones and exact map-width colour bar."
+mp_pe_pow$plot
+```
+
+### `signed_asinh`
+
+```{r}
+#| label: gal-stretch-asinh
+#| code-fold: true
+#| code-summary: "Show signed_asinh diverging map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Signed inverse-hyperbolic-sine stretch (transform = 'signed_asinh', s = 0.35) on projected richness change using a glare-free warm-stone (#DDD9CE) diverging midpoint."
+#| fig-alt: "Crete diverging change map using a signed asinh stretch, with deep crimson lowlands indicating expected richness loss, warm stone near zero change, and blue alpine peaks indicating upslope richness gain."
+mp_dsr_asinh$plot
+```
+
+### `NOAN_GREY` applied to the illustrative warming threshold
+
+```{r}
+#| label: gal-noan-mask
+#| code-fold: true
+#| code-summary: "Show the warming mask code"
+#| fig.width: 7.8
+#| fig.height: 4.3
+#| fig.cap: "Grey marks cells with projected warming of at least 5.05 °C. The automatic 'No analogue' swatch names the plotting option. Here it denotes only the warming mask."
+#| fig-alt: "Future expected richness on Crete with cells warming by at least 5.05 °C in grey."
+mp_noan$plot
+```
+
+:::
+
+## 6. Core map types and ESM-verse wrappers gallery
+
+Four dedicated wrappers (`biodiv_map_canape()`, `biodiv_map_gstar()`, `biodiv_map_bioregions()`, and `biodiv_map_connectivity()`) consume classed or matching-slot `fastbiodiv` and `fastcons` outputs alongside the core continuous, categorical, and 3 x 3 `BlueOr` bivariate constructors. First we compute the underlying Crete analytical objects visibly.
+
+```{r}
+elev_zones <- terra::ifel(
+  is.na(env$relief), NA_integer_,
+  terra::ifel(env$relief < 400, 1L,
+  terra::ifel(env$relief < 1000, 2L,
+  terra::ifel(env$relief < 1600, 3L, 4L)))
+)
+
+canape_res <- fastbiodiv::biodiv_canape(
+  cur_bin, tree = crete_tree, n_rand = 99L, n_chains = 4L,
+  as_raster = TRUE, seed = 42L, n_threads = 1L
+)
+
+gs_cur <- fastbiodiv::biodiv_gstar(
+  exp_sr_cur, nsim = 199L, seed = 42L, n_threads = 1L
+)
+gs_fut <- fastbiodiv::biodiv_gstar(
+  exp_sr_fut, nsim = 199L, seed = 42L, n_threads = 1L
+)
+gstar_tr <- fastbiodiv::biodiv_gstar_transitions(
+  list(Current = gs_cur, Future = gs_fut), as_raster = TRUE
+)
+
+bioreg_res <- fastbiodiv::biodiv_bioregions(
+  cur_bin, k = 3L, max_sites = 1000L,
+  as_raster = TRUE, seed = 42L, n_threads = 1L
+)
+
+res_oro <- fastcons::biodiv_suitability_to_resistance(
+  comm_cur[["Creta_orophila"]], method = "keeley", c = 8
+)
+massif_nodes <- sf::st_centroid(sf::st_geometry(crete_reserves[1:3, ]))
+conn_res <- fastcons::biodiv_connectivity(
+  resistance = res_oro, sources = massif_nodes,
+  method = "circuit", n_threads = 1L
+)
+```
+
+Now we compose all seven map objects over Crete's shared 250 m Swiss-style Imhof relief base (`overlay_alpha = 0.66`):
+
+```{r}
+mp_sr <- biodiv_map_continuous(
+  exp_sr_cur, relief = rel_crete, palette = pal_spectral,
+  limits = c(0, 2.6), breaks = c(0, 0.5, 1.0, 1.5, 2.0, 2.6),
+  overlay_alpha = 0.66, legend_title = "Expected species richness",
+  boundary = crete_boundary, place_labels = crete_places,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)
+
+mp_zones <- biodiv_map_categorical(
+  elev_zones, class_codes = 1:4,
+  class_labels = c("Lowland (<400 m)", "Foothills (400-1000 m)",
+                   "Montane (1000-1600 m)", "Alpine (>1600 m)"),
+  class_colours = c("#94B594", "#EDC775", "#DF7E66", "#6D2F20"),
+  relief = rel_crete, overlay_alpha = 0.66,
+  legend_title = "Elevation belt", boundary = crete_boundary,
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = font_fam, n_threads = 1L
+)
+
+mp_biv <- biodiv_map_bivariate(
+  exp_sr_cur, warming_585, xlab = "Richness", ylab = "Warming (C)",
+  relief = rel_crete, palette = pal_blueor,
+  legend_loc = "tr", legend_frac = 0.23, overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_canape <- biodiv_map_canape(
+  canape_res, relief = rel_crete, overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_gstar <- biodiv_map_gstar(
+  gstar_tr, relief = rel_crete, overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_bioreg <- biodiv_map_bioregions(
+  bioreg_res, relief = rel_crete, overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+
+mp_conn <- biodiv_map_connectivity(
+  conn_res, layer = "current", relief = rel_crete,
+  palette = pal_hokusai, limits = c(-8, 0), overlay_alpha = 0.66,
+  boundary = crete_boundary, scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+```
+
+::: {.panel-tabset}
+
+### Continuous
+
+```{r}
+#| label: gal-map-continuous
+#| code-fold: true
+#| code-summary: "Show continuous richness map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Continuous expected species richness draped over 250 m Crete Swiss-style relief with haloed place names and an exact map-width spectral colour bar."
+#| fig-alt: "Crete continuous map showing expected species richness peaking along central and western mid-elevation slopes over Swiss-style relief."
+mp_sr$plot
+```
+
+### Categorical
+
+```{r}
+#| label: gal-map-categorical
+#| code-fold: true
+#| code-summary: "Show categorical elevation belt map code"
+#| fig.width: 7.8
+#| fig.height: 4.2
+#| fig.cap: "Four discrete Crete elevation belts rendered with biodiv_map_categorical() while preserving sea transparency and mountain hillshading."
+#| fig-alt: "Categorical Crete map dividing the island into lowland, foothills, montane, and alpine elevation belts over 250 m topographic relief."
+mp_zones$plot
+```
+
+### 3 x 3 `BlueOr` Bivariate
+
+```{r}
+#| label: gal-map-bivariate
+#| code-fold: true
+#| code-summary: "Show BlueOr bivariate map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "3 x 3 BlueOr bivariate map crossing baseline expected richness (horizontal orange axis) against projected SSP585 warming (vertical blue axis) with an embedded top-right colour-cube inset."
+#| fig-alt: "Bivariate BlueOr map of Crete with an embedded 3x3 colour cube in the upper-right sea corner: deep forest-green mountain slopes mark combined high richness and strong warming, while pale grey coasts mark low values on both axes."
+mp_biv$plot
+```
+
+### CANAPE
+
+```{r}
+#| label: gal-map-canape
+#| code-fold: true
+#| code-summary: "Show CANAPE map code"
+#| fig.width: 7.8
+#| fig.height: 4.2
+#| fig.cap: "Categorical Analysis of Neo- and Paleo-Endemism (CANAPE; Mishler et al., 2014) rendered directly from fastbiodiv via biodiv_map_canape() using the Okabe-Ito-derived canape_okabe palette with unoccupied cells unpainted."
+#| fig-alt: "CANAPE endemism map of Crete highlighting orange neo-endemism, blue paleo-endemism, green mixed endemism, and yellow super-endemism cells over Swiss-style relief."
+mp_canape$plot
+```
+
+### Temporal `Gi*`
+
+```{r}
+#| label: gal-map-gstar
+#| code-fold: true
+#| code-summary: "Show Gi* transitions map code"
+#| fig.width: 7.8
+#| fig.height: 4.3
+#| fig.cap: "Seven-class spatio-temporal Getis-Ord Gi* hotspot transitions (Ord & Getis, 1995) rendered via biodiv_map_gstar(), distinguishing persistent mountain hotspots from emerging upslope and lost lowland zones."
+#| fig-alt: "Crete Gi star transition map with crimson persistent mountain hotspots, salmon emerging upslope hotspots, and blue lost lowland hotspots."
+mp_gstar$plot
+```
+
+### Bioregions
+
+```{r}
+#| label: gal-map-bioregions
+#| code-fold: true
+#| code-summary: "Show bioregions map code"
+#| fig.width: 7.8
+#| fig.height: 4.2
+#| fig.cap: "Three floristic bioregions rendered directly from fastbiodiv::biodiv_bioregions() via biodiv_map_bioregions() using fastbiodiv's 3D PCoA RGB colours (distinct from phyloregion's 2D NMDS HCL colouring; Kreft & Jetz, 2010; Daru et al., 2020)."
+#| fig-alt: "Bioregion map of Crete partitioning the island into three floristic clusters contrasting western mountains, central-eastern uplands, and coastal lowlands."
+mp_bioreg$plot
+```
+
+### Connectivity
+
+```{r}
+#| label: gal-map-connectivity
+#| code-fold: true
+#| code-summary: "Show connectivity map code"
+#| fig.width: 7.8
+#| fig.height: 4.1
+#| fig.cap: "Circuit current density across Crete mountain massifs rendered via biodiv_map_connectivity() with automatic unit-invariant log10 stretching (McRae et al., 2008)."
+#| fig-alt: "Crete circuit connectivity map draped with log10 current density showing high-flow movement corridors linking Lefka Ori, Mt. Psiloritis, and Mt. Dikti."
+mp_conn$plot
+```
+
+:::
+
+For bivariate maps, `mp_biv$classification` records the exact type-7 tercile breakpoints used to classify every paired finite cell (no silent rounding or hidden quantiles):
+
+```{r}
+#| echo: false
+#| results: asis
+biv_tbl <- data.frame(
+  Axis = mp_biv$classification$axes,
+  Min = round(c(mp_biv$classification$x[1], mp_biv$classification$y[1]), 2),
+  `Tercile 1 (33%)` = round(c(mp_biv$classification$x[2], mp_biv$classification$y[2]), 2),
+  `Tercile 2 (67%)` = round(c(mp_biv$classification$x[3], mp_biv$classification$y[3]), 2),
+  Max = round(c(mp_biv$classification$x[4], mp_biv$classification$y[4]), 2),
+  `Paired cells` = rep(mp_biv$classification$n, 2L),
+  check.names = FALSE
+)
+cat(paste(knitr::kable(biv_tbl, format = "pipe", row.names = FALSE), collapse = "\n"), "\n")
+```
+
+## 7. Shared-scale vertical grids (`biodiv_map_grid()`) and regional zooms (`biodiv_locator_inset()`)
+
+Two finishing constructors handle multi-scenario comparisons and local massif insets cleanly:
+
+1. **Shared-scale vertical stacking (`biodiv_map_grid(..., ncol = 1L, common_limits = TRUE)`):** computes global limits across all panels automatically so present and future maps share an identical colour mapping without compressing Crete horizontally.
+2. **Regional zoom with `biodiv_locator_inset()`:** pairs a cropped high-resolution massif panel around Lefka Ori with an overview inset of all Crete highlighting the focal bounding box in crimson and overlaying dashed reserve outlines (`overlay_polys = crete_reserves`).
+
+```{r}
+sr_pair <- biodiv_map_grid(
+  c(Present = exp_sr_cur, Future_SSP585 = exp_sr_fut),
+  ncol = 1L,
+  common_limits = TRUE,
+  collect_guides = FALSE,
+  breaks = c(0.05, 0.6, 1.2, 1.8, 2.4, 2.9),
+  relief = rel_crete,
+  palette = pal_spectral,
+  overlay_alpha = 0.66,
+  legend_title = "Expected species richness (shared scale)",
+  boundary = crete_boundary,
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  titles = c("Present baseline", "Future (GCM2 SSP585)"),
+  tag_levels = "a",
+  font_family = font_fam,
+  n_threads = 1L
+)
+
+lefka_ext <- terra::ext(455000, 540000, 3882000, 3948000)
+dem_lefka <- terra::crop(env$relief, lefka_ext)
+rel_lefka <- biodiv_relief(
+  dem_lefka, relief_style = "hypso_swiss", sea_style = "coastal",
+  z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+pe_lefka <- terra::crop(alpha_cur$raster[["PE"]], lefka_ext)
+
+loc_grob <- biodiv_locator_inset(
+  context_poly = crete_boundary,
+  focal_ext = as.vector(lefka_ext),
+  focal_crs = terra::crs(dem_lefka)
+)
+lefka_lbl <- data.frame(
+  x = c(501000, 474000),
+  y = c(3910000, 3926000),
+  label = c("Lefka Ori", "West Coast"),
+  fontface = c("bold", "italic"),
+  size = c(3.4, 3.0),
+  stringsAsFactors = FALSE
+)
+mp_lefka <- biodiv_map_continuous(
+  pe_lefka, relief = rel_lefka, palette = pal_hokusai,
+  limits = c(0, 0.22), breaks = c(0, 0.05, 0.10, 0.15, 0.22),
+  overlay_alpha = 0.66,
+  legend_title = "Phylogenetic endemism (western Crete zoom)",
+  boundary = crete_boundary, overlay_polys = crete_reserves,
+  place_labels = lefka_lbl, locator_inset = loc_grob,
+  locator_loc = "tr", scalebar = TRUE, north_arrow = TRUE,
+  furniture_loc = "bl", font_family = font_fam, n_threads = 1L
+)
+```
+
+```{r}
+#| label: gal-shared-grid
+#| code-fold: true
+#| code-summary: "Show shared-scale vertical plate code"
+#| fig.width: 7.8
+#| fig.height: 7.9
+#| fig.cap: "Vertically stacked shared-scale comparison of (a) baseline and (b) future GCM2 SSP585 expected species richness across Crete (common_limits = TRUE), retaining full-width colour bars on both panels."
+#| fig-alt: "Two vertically stacked Crete maps on a shared expected richness colour scale showing widespread lowland richness contraction and upslope retreat under GCM2 SSP585."
+sr_pair
+```
+
+```{r}
+#| label: gal-lefka-zoom
+#| code-fold: true
+#| code-summary: "Show Lefka Ori zoom code"
+#| fig.width: 7.8
+#| fig.height: 5.0
+#| fig.cap: "Western Crete Phylogenetic Endemism zoom around Lefka Ori combining 250 m Swiss-style relief, dashed virtual reserve outlines, haloed place labels, and a framed Crete overview locator inset in the upper-right corner."
+#| fig-alt: "Regional zoom map of western Crete around Lefka Ori showing peak phylogenetic endemism inside dashed reserve polygons and a top-right locator inset highlighting western Crete on the full island silhouette."
+mp_lefka$plot
+```
+
+## Practical rules of thumb
+
+- **Reuse one `biodiv_relief()` object per viewport:** compute Swiss-style Imhof or grey hillshade once at the top of a figure script and pass it to every `biodiv_map_*()` call.
+- **Keep `waterlines = FALSE` on thematic figures:** reserve offshore waterlines strictly for standalone topographic reference charts where no dense data overlays compete.
+- **Align grids before stretching or no-analogue masking:** use `terra::project(..., env$relief, method = "near")` (or build relief directly on the analytical grid) so discrete mask boundaries remain razor-sharp.
+- **Stack elongated islands vertically (`ncol = 1L`):** vertical panels preserve full map width and legible frame-locked colour bars across Crete and similar east-west archipelagos.
+
+## References
+
+- Crameri, F., Shephard, G. E., & Heron, P. J. (2020). The misuse of colour in science communication. *Nature Communications*, 11(1), 5444. https://doi.org/10.1038/s41467-020-19160-7
+- Daru, B. H., Karunarathne, P., & Schliep, K. (2020). phyloregion: R package for biogeographical regionalization and macroecology. *Methods in Ecology and Evolution*, 11(11), 1483-1491. https://doi.org/10.1111/2041-210X.13478
+- Hernangómez, D. (2023). Using the tidyverse with terra objects: the tidyterra package. *Journal of Open Source Software*, 8(91), 5751. https://doi.org/10.21105/joss.05751
+- Horn, B. K. P. (1981). Hill shading and the reflectance map. *Proceedings of the IEEE*, 69(1), 14-47. https://doi.org/10.1109/PROC.1981.11918
+- Imhof, E. (1975). Positioning names on maps. *The American Cartographer*, 2(2), 128-144. https://doi.org/10.1559/152304075784313304
+- Imhof, E. (1982). *Cartographic Relief Presentation*. Walter de Gruyter. https://doi.org/10.1515/9783110844016
+- Kreft, H., & Jetz, W. (2010). A framework for delineating biogeographical regions based on species distributions. *Journal of Biogeography*, 37(11), 2029-2053. https://doi.org/10.1111/j.1365-2699.2010.02375.x
+- McRae, B. H., Dickson, B. G., Keitt, T. H., & Shah, V. B. (2008). Using circuit theory to model connectivity in ecology, evolution, and conservation. *Ecology*, 89(10), 2712-2724. https://doi.org/10.1890/07-1861.1
+- Mills, B. R. (2022). *MetBrewer* (R package version 0.2.0). CRAN. https://doi.org/10.32614/CRAN.package.MetBrewer
+- Mishler, B. D., Knerr, N., González-Orozco, C. E., Thornhill, A. H., Laffan, S. W., & Miller, J. T. (2014). Phylogenetic measures of biodiversity and neo- and paleo-endemism in Australian *Acacia*. *Nature Communications*, 5(1), 4473. https://doi.org/10.1038/ncomms5473
+- Nitta, J. H., Laffan, S. W., Mishler, B. D., & Iwasaki, W. (2023). canaper: Categorical analysis of neo- and paleo-endemism in R. *Ecography*, 2023(9), e06638. https://doi.org/10.1111/ecog.06638
+- NOAA National Centers for Environmental Information (2022). *ETOPO 2022 15 Arc-Second Global Relief Model*. NOAA National Centers for Environmental Information. https://doi.org/10.25921/fd45-gt74
+- Okabe, M., & Ito, K. (2008). Color universal design (CUD): how to make figures and presentations that are friendly to colorblind people. J*FLY Data Depository for Drosophila Researchers.
+- Ord, J. K., & Getis, A. (1995). Local spatial autocorrelation statistics: distributional issues and an application. *Geographical Analysis*, 27(4), 286-306. https://doi.org/10.1111/j.1538-4632.1995.tb00912.x
+- Porter, T., & Duff, T. (1984). Compositing digital images. *ACM SIGGRAPH Computer Graphics*, 18(3), 253-259. https://doi.org/10.1145/964965.808606
+- Prener, C., Grossenbacher, T., & Zehr, A. (2025). *biscale: Tools and Palettes for Bivariate Thematic Mapping*. R package version 1.1.0. https://doi.org/10.32614/CRAN.package.biscale
+- Stevens, J. (2015). Bivariate choropleth maps: a how-to guide.

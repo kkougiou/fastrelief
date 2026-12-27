@@ -1,0 +1,63 @@
+Third-Party Notices and Attributions (`fastrelief`)
+
+1. Embedded Fonts in Documentation Figure (`man/figures/fastrelief_architecture.svg`)
+   `man/figures/fastrelief_architecture.svg` is a website/README documentation
+   diagram excluded from the CRAN source tarball via `.Rbuildignore`. It embeds
+   subsetted OpenType CFF (`OTTO`, declared `font/otf`) font payloads for
+   consistent cross-platform rendering of the workflow schematic:
+
+   a) TeX Gyre Pagella (Version 2.501; embedded as `FrelSerif`, Regular/Bold/Italic)
+      Copyright 2006-2018 for TeX Gyre extensions by B. Jackowski, J. M. Nowacki,
+      et al. (on behalf of TeX Users Groups / GUST). Vietnamese characters were
+      added by Han The Thanh.
+      Licensed under the GUST Font License 1.0 (GFL):
+      https://www.gust.org.pl/fonts/licenses/GUST-FONT-LICENSE.txt
+
+   b) Inconsolatazi4 (Version 1.015; embedded as `FrelMono`, Regular)
+      Copyright (c) 2006-2012 Raph Levien; Copyright (c) 2011-2012 Cyreal;
+      Copyright (c) 2013-2016 Michael Sharpe.
+      Licensed under the SIL Open Font License 1.1 (OFL-1.1):
+      https://openfontlicense.org/
+
+2. Colour Schemes and Palettes
+   a) Original ESM-verse Palettes (`spectral_diverging`, `gstar_7class`,
+      `hypso_swiss`, `bathy_deep`, and `sea_style = "bathymetry"`):
+      Authored directly for `fastrelief` under GNU GPL v3.0 only
+      (`GPL-3.0-only`). Contains no ColorBrewer or `cpt-city` Colombia tables.
+
+   b) Base R Batlow Approximation (`batlow`):
+      Generated at runtime via base R `grDevices::hcl.colors(n, palette = "Batlow")`,
+      an HCL-space approximation of Fabio Crameri's Batlow scheme (distinct from
+      `scico`'s 256-stop RGB lookup table). Conceptual credit: Crameri, F.,
+      Shephard, G. E., & Heron, P. J. (2020), *Nature Communications*, 11, 5444.
+
+   c) CANAPE Category Palette (`canape_okabe`):
+      Combines three category colour assignments from Okabe & Ito (2008) /
+      `canaper` (Nitta et al., 2023, MIT) (`Neo-endemism = #D55E00`,
+      `Mixed endemism = #009E73`, `Super-endemism = #F0E442`) with two local
+      substitutions (`Paleo-endemism = #507FFF`, `Not significant = #D9D9D9`).
+
+   d) Bivariate Choropleth Palette (`bivariate_3x3`):
+      Uses Joshua Stevens's (2015) 3x3 colour-cube convention and `"1-1"` to
+      `"3-3"` key naming (`DkBlue` 9-stop specification as distributed in
+      `biscale`, GPL-3, and `pals`, MIT). Website galleries additionally show
+      user-supplied `biscale` `BlueOr` (GPL-3) and `MetBrewer` `Hokusai1` (CC0)
+      hex vectors to demonstrate custom palette interoperability.
+
+3. Example Topography Data (Website Articles & README)
+   The Crete examples use modified 250 m relief from `esmverse::crete_load_env()`.
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+
+Copernicus WorldDEM™-90 licence, Article 6(b), 6(c) and 6(e), page 20
+https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=20
+
+   Rendered website figures show
+   derived cartographic illustrations only; no raw DEM is redistributed in
+   `fastrelief`. All species occurrences, community probabilities, climate
+   scenarios, reserve polygons, and illustrative offshore depths used in
+   examples are simulated teaching fixtures.

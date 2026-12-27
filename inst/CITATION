@@ -1,0 +1,19 @@
+bibentry(
+  bibtype = "Manual",
+  header  = "To cite fastrelief in publications, please use:",
+  title   = "fastrelief: Fast Topographic Relief and Biodiversity Mapping",
+  author  = person("Konstantinos", "Kougioumoutzis", email = "kkougiou@aua.gr",
+                   comment = c(ORCID = "0000-0002-6938-3025")),
+  year    = "2026",
+  note    = paste("R package version", meta$Version),
+  url     = "https://github.com/kkougiou/fastrelief",
+  footer  = paste(
+    "Please cite the spatial, cartographic, and graphical methods and software",
+    "used in your workflow, including terra (Hijmans et al., 2026), sf",
+    "(Pebesma, 2018), ggplot2 (Wickham, 2016), ggspatial (Dunnington, 2025),",
+    "patchwork (Pedersen, 2025), Horn (1981), Imhof (1982), Crow (1984),",
+    "Porter & Duff (1984), Felzenszwalb & Huttenlocher (2012), Crameri et al.",
+    "(2020), and Okabe & Ito (2008). See the full index at",
+    "https://github.com/kkougiou/fastrelief/blob/main/REFERENCES.md"
+  )
+)
